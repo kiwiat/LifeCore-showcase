@@ -1,0 +1,672 @@
+@page "/gestione-db"
+@using System.Globalization
+@using LifeCore.Features.GestioneDb.Queries
+@using LifeCore.Features.GestioneDb.Services
+@using LifeCoreUI.Services
+@using Microsoft.AspNetCore.Authorization
+@attribute [Authorize(Roles = "Admin")]
+@inject GestioneDbApiClient Api
+@inject BackgroundJobApiClient JobApi
+
+<PageTitle>Gestione Database</PageTitle>
+
+<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+    <h1 class="mb-0">Gestione Database</h1>
+
+    <div class="d-flex gap-2">
+        <button class="btn btn-outline-secondary" disabled="@occupato" @onclick="ControllaAsync">
+            @if (sincronizzazioneInCorso)
+            {
+                <span class="spinner-border spinner-border-sm me-1"></span>
+                <span>Sincronizzazione con Drive...</span>
+            }
+            else
+            {
+                <span class="bi bi-arrow-clockwise"></span>
+                <span>Controlla</span>
+            }
+        </button>
+
+        <button class="btn btn-primary" disabled="@occupato" @onclick="EseguiBackupAsync">
+            @if (backupInCorso)
+            {
+                <span class="spinner-border spinner-border-sm me-1"></span>
+                <span>Backup in corso...</span>
+            }
+            else
+            {
+                <span class="bi bi-cloud-arrow-up"></span>
+                <span>Esegui backup</span>
+            }
+        </button>
+    </div>
+</div>
+
+@if (errore is not null)
+{
+    <div class="alert alert-danger">@errore</div>
+}
+
+@if (messaggio is not null)
+{
+    <div class="alert alert-success">@messaggio</div>
+}
+
+@if (stato is null)
+{
+    <p>Caricamento...</p>
+}
+else
+{
+    var sinc = stato.Sincronizzazione;
+    var ultimo = sinc.UltimoCloud;
+
+    @* Semaforo *@
+    <div class="alert @ClasseSemaforo(sinc.Stato) d-flex gap-3 align-items-start">
+        <span class="fs-3 bi @IconaSemaforo(sinc.Stato)"></span>
+
+        <div class="flex-grow-1">
+            <strong>@TitoloSemaforo(sinc.Stato)</strong>
+
+            <div>
+                @switch (sinc.Stato)
+                {
+                    case StatoSincronizzazione.Allineato:
+                        <span>L'ultimo backup su Drive contiene gli stessi dati di questo database
+                            (@Quando(ultimo!.Data), da @ultimo.Computer).</span>
+                        break;
+
+                    case StatoSincronizzazione.CloudIndietro:
+                        <span>Ci sono modifiche non ancora salvate su Drive. Esegui un backup per metterle al sicuro.</span>
+                        break;
+
+                    case StatoSincronizzazione.CloudPiuRecente:
+                        <span>Su Drive c'è un backup più recente, fatto da <strong>@ultimo!.Computer</strong> @Quando(ultimo.Data).
+                            <strong>Ripristinalo prima di lavorare qui</strong>, altrimenti le due versioni si separano.</span>
+                        break;
+
+                    case StatoSincronizzazione.Divergenti:
+                        <span>Hai modificato i dati sia qui sia su <strong>@ultimo!.Computer</strong> dall'ultima sincronizzazione.
+                            Un ripristino sostituirebbe le modifiche di questo computer, un backup quelle dell'altro:
+                            decidi quale versione tenere prima di fare qualsiasi cosa.</span>
+                        break;
+
+                    case StatoSincronizzazione.DaVerificare:
+                        <span>I dati sono diversi dall'ultimo backup su Drive (di @ultimo!.Computer, @Quando(ultimo.Data)),
+                            ma questo computer non sa ancora con quale backup era allineato.
+                            Se i dati giusti sono questi esegui un backup, altrimenti ripristina quello di Drive.</span>
+                        break;
+
+                    case StatoSincronizzazione.NessunBackupCloud:
+                        <span>Su Drive non c'è ancora nessun backup: eseguine uno.</span>
+                        break;
+
+                    case StatoSincronizzazione.CloudNonDisponibile:
+                        <span>I backup restano solo su questo computer. @IstruzioniCloud()</span>
+                        break;
+                }
+            </div>
+
+            @if (sinc.Differenze.Count > 0)
+            {
+                <ul class="mb-0 mt-2 small">
+                    @foreach (var d in sinc.Differenze)
+                    {
+                        <li>
+                            <strong>@d.Tabella</strong>: @d.RigheDatabase righe qui, @d.RigheCloud nel backup su Drive
+                            @if (d.RigheDatabase == d.RigheCloud)
+                            {
+                                <span>(stesso numero, contenuto diverso)</span>
+                            }
+                        </li>
+                    }
+                </ul>
+            }
+
+            @if (ControlloSincronizzazione.Sospende(sinc.Stato) && ultimo is not null && stato.Configurazione.CartellaCloud is { } cloud)
+            {
+                <div class="mt-2 small">
+                    <span class="bi bi-pause-circle"></span>
+                    Ricorrenze e backup automatico sono in pausa finché non scegli quale versione tenere:
+                    ripristina quella su Drive, oppure esegui un backup se i dati giusti sono questi.
+                </div>
+
+                @if (!stato.Configurazione.PasswordConfigurata)
+                {
+                    <div class="mt-2 small">Per ripristinare dall'app serve la password di cifratura (vedi sotto).</div>
+                }
+                else if (!confermaRipristino)
+                {
+                    <button class="btn btn-sm btn-outline-dark mt-2" disabled="@occupato" @onclick="() => confermaRipristino = true">
+                        <span class="bi bi-cloud-arrow-down"></span>
+                        Ripristina il backup di @(ultimo.Computer ?? "Drive")
+                    </button>
+                }
+                else
+                {
+                    <div class="border rounded p-2 mt-2 bg-body">
+                        <div class="small mb-2">
+                            Il database di questo computer viene sostituito da <strong>@ultimo.Nome</strong>
+                            (@ultimo.Computer, @Quando(ultimo.Data)). Prima ne viene salvata una copia in DBBackup/,
+                            con <em>_pre-restore</em> nel nome.
+                            @if (sinc.Stato == StatoSincronizzazione.Divergenti)
+                            {
+                                <strong>Le modifiche fatte qui dall'ultima sincronizzazione non saranno più nel database.</strong>
+                            }
+                        </div>
+
+                        <button class="btn btn-sm btn-danger" disabled="@occupato" @onclick="RipristinaAsync">
+                            @if (ripristinoInCorso)
+                            {
+                                <span class="spinner-border spinner-border-sm me-1"></span>
+                                <span>Ripristino in corso...</span>
+                            }
+                            else
+                            {
+                                <span>Conferma ripristino</span>
+                            }
+                        </button>
+                        <button class="btn btn-sm btn-link" disabled="@occupato" @onclick="() => confermaRipristino = false">
+                            Annulla
+                        </button>
+                    </div>
+                }
+
+                <div class="mt-2 small">Oppure dal terminale, nella cartella del repository:</div>
+                <code class="d-block user-select-all mt-1">scripts/db-restore.sh "@Path.Join(cloud, ultimo.Nome)"</code>
+            }
+        </div>
+
+        @if (sinc.Stato is StatoSincronizzazione.CloudIndietro or StatoSincronizzazione.NessunBackupCloud)
+        {
+            <button class="btn btn-sm btn-dark text-nowrap" disabled="@occupato" @onclick="EseguiBackupAsync">
+                Aggiorna ora
+            </button>
+        }
+    </div>
+
+    @if (stato.Configurazione.UltimaSincronizzazione is { } sincronizzata && DateTimeOffset.Now - sincronizzata > SincronizzazioneFerma)
+    {
+        <div class="alert alert-warning">
+            <strong>Sincronizzazione con Drive ferma:</strong> l'ultima è di @Quando(sincronizzata).
+            I nuovi backup restano su questo computer e quelli degli altri computer non arrivano,
+            quindi lo stato qui sopra potrebbe non essere aggiornato. Controlla il timer:
+            <code class="d-block user-select-all mt-1">systemctl --user status lifecore-drive-sync.timer</code>
+        </div>
+    }
+
+    @if (!stato.Configurazione.PasswordConfigurata)
+    {
+        <div class="alert alert-warning">
+            <strong>Password di cifratura non configurata:</strong> i backup non vengono copiati su Drive.
+            Impostala dal terminale (una volta per computer), poi premi <em>Controlla</em>:
+            <code class="d-block user-select-all mt-1">scripts/set-backup-password.sh</code>
+        </div>
+    }
+
+    @* Questo computer *@
+    <h2 class="h5 mt-4">
+        <span class="bi bi-laptop"></span>
+        Questo computer: @stato.Computer <span class="text-body-secondary fw-normal">· @stato.Sistema</span>
+    </h2>
+
+    <div class="row g-3 mb-3">
+        <div class="col-lg-4">
+            <div class="card h-100">
+                <div class="card-body">
+                    <h3 class="h6">Database</h3>
+
+                    <div class="small text-body-secondary mb-2">
+                        @stato.Database.DimensioneMb.ToString("N1", Italiano) MB
+                        @if (stato.Database.UltimoMovimento is { } ultimoMovimento)
+                        {
+                            <span>· ultimo movimento il @ultimoMovimento.ToString("dd/MM/yyyy")</span>
+                        }
+                    </div>
+
+                    <table class="table table-sm mb-0">
+                        <tbody>
+                        @foreach (var t in stato.Database.Tabelle)
+                        {
+                            <tr>
+                                <td>@t.Tabella</td>
+                                <td class="text-end">@t.Righe</td>
+                            </tr>
+                        }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-lg-4">
+            <div class="card h-100">
+                <div class="card-body">
+                    <h3 class="h6">Backup automatico</h3>
+
+                    <div class="form-check form-switch">
+                        <input class="form-check-input" type="checkbox" id="automatico"
+                               checked="@stato.Automatico.Abilitato" disabled="@occupato"
+                               @onchange="CambiaAutomaticoAsync" />
+                        <label class="form-check-label" for="automatico">
+                            @(stato.Automatico.Abilitato ? "Attivo" : "Disattivato")
+                        </label>
+                    </div>
+
+                    <p class="small text-body-secondary mt-2">
+                        Una volta al giorno mentre l'app è accesa. Se è rimasta spenta,
+                        appena si riaccende: i dati cambiano solo quando l'app è in uso.
+                    </p>
+
+                    @if (stato.Automatico.UltimaEsecuzione is { } ultimaEsecuzione)
+                    {
+                        <div class="small">
+                            Ultima esecuzione @Quando(ultimaEsecuzione):
+                            @if (stato.Automatico.UltimoEsito == true)
+                            {
+                                <span class="text-success">riuscita</span>
+                            }
+                            else
+                            {
+                                <span class="text-danger">non riuscita</span>
+                            }
+                        </div>
+                    }
+
+                    @if (!string.IsNullOrEmpty(stato.Automatico.UltimoErrore))
+                    {
+                        <div class="small text-danger mt-1">@stato.Automatico.UltimoErrore</div>
+                    }
+
+                    @if (sinc.UltimoAllineamento is { } allineamento)
+                    {
+                        <hr />
+                        <div class="small text-body-secondary">
+                            Ultimo allineamento: @(allineamento.Fonte == "ripristino" ? "ripristino" : "backup")
+                            di <span class="text-break">@allineamento.File</span>, @Quando(allineamento.Data).
+                        </div>
+                    }
+                </div>
+            </div>
+        </div>
+
+        <div class="col-lg-4">
+            <div class="card h-100">
+                <div class="card-body">
+                    <h3 class="h6">Cartelle</h3>
+
+                    <div class="small text-body-secondary">Locale</div>
+                    <div class="small text-break mb-2">@stato.Configurazione.CartellaLocale</div>
+
+                    <div class="small text-body-secondary">Drive</div>
+                    <div class="small text-break">
+                        @(stato.Configurazione.CartellaCloud ?? "non trovata")
+                    </div>
+
+                    @if (stato.Configurazione.UltimaSincronizzazione is { } ultimaSincronizzazione)
+                    {
+                        <div class="small text-body-secondary mt-1">
+                            Sincronizzata con rclone @Quando(ultimaSincronizzazione)
+                        </div>
+                    }
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="row g-3 mb-3">
+        <div class="col-lg-6">
+            @ElencoBackup("Backup locali", stato.BackupLocali)
+        </div>
+
+        <div class="col-lg-6">
+            @ElencoBackup("Backup su Drive (cifrati)", stato.BackupCloud)
+        </div>
+    </div>
+
+    @* Altri computer *@
+    <h2 class="h5 mt-4">
+        <span class="bi bi-pc-display"></span> Altri computer
+    </h2>
+
+    @if (stato.AltriComputer.Count == 0)
+    {
+        <p class="text-body-secondary">
+            Nessun backup da altri computer su Drive. Comparirà qui dopo il primo backup fatto da un altro computer.
+        </p>
+    }
+    else
+    {
+        <div class="row g-3 mb-3">
+            @foreach (var altro in stato.AltriComputer)
+            {
+                var stessiDati = CalcoloSincronizzazione.Uguali(altro.Tabelle, stato.Database.Tabelle);
+
+                <div class="col-lg-6">
+                    <div class="card h-100">
+                        <div class="card-body">
+                            <h3 class="h6">
+                                @altro.Computer <span class="text-body-secondary fw-normal">· @altro.Sistema</span>
+                            </h3>
+
+                            <div class="small mb-2">
+                                Ultimo backup @Quando(altro.UltimoBackup.Data)
+                                (@NomeOrigine(altro.UltimoBackup.Origine))
+                            </div>
+
+                            @if (stessiDati)
+                            {
+                                <span class="badge text-bg-success">Stessi dati di questo computer</span>
+                            }
+                            else
+                            {
+                                <span class="badge text-bg-warning">Dati diversi da questo computer</span>
+
+                                <ul class="small mt-2 mb-0">
+                                    @foreach (var t in altro.Tabelle)
+                                    {
+                                        var qui = stato.Database.Tabelle.FirstOrDefault(x => x.Tabella == t.Tabella);
+
+                                        @if (qui != t)
+                                        {
+                                            <li>@t.Tabella: @t.Righe righe là, @(qui?.Righe ?? 0) qui</li>
+                                        }
+                                    }
+                                </ul>
+                            }
+                        </div>
+                    </div>
+                </div>
+            }
+        </div>
+    }
+}
+
+@code {
+
+    private static readonly CultureInfo Italiano = new("it-IT");
+
+    private const string JobBackup = "database-backup";
+
+    // Il timer di rclone sincronizza ogni 5 minuti: oltre mezz'ora qualcosa si è fermato.
+    private static readonly TimeSpan SincronizzazioneFerma = TimeSpan.FromMinutes(30);
+
+    private StatoGestioneDbDto? stato;
+    private string? errore;
+    private string? messaggio;
+    private bool occupato;
+    private bool backupInCorso;
+    private bool confermaRipristino;
+    private bool ripristinoInCorso;
+    private bool sincronizzazioneInCorso;
+
+    protected override Task OnInitializedAsync() => CaricaAsync();
+
+    private async Task CaricaAsync()
+    {
+        errore = null;
+        occupato = true;
+
+        try
+        {
+            stato = await Api.GetStatoAsync();
+        }
+        catch (HttpRequestException ex)
+        {
+            errore = $"Impossibile contattare l'API: {ex.Message}";
+        }
+        finally
+        {
+            occupato = false;
+        }
+    }
+
+    /// <summary>
+    /// Su Linux porta prima nella cartella locale i backup appena arrivati su Drive (rclone), poi rilegge lo stato.
+    /// Su macOS sincronizza già Google Drive per desktop: rilegge e basta.
+    /// </summary>
+    private async Task ControllaAsync()
+    {
+        var problema = await SincronizzaAsync();
+
+        await CaricaAsync();
+
+        if (problema is not null)
+            errore = $"Sincronizzazione con Drive non riuscita, lo stato potrebbe non essere aggiornato: {problema}";
+    }
+
+    /// <returns>Messaggio di errore, oppure <see langword="null"/> se è riuscita o non serviva.</returns>
+    private async Task<string?> SincronizzaAsync()
+    {
+        occupato = true;
+        sincronizzazioneInCorso = true;
+
+        try
+        {
+            return (await Api.SincronizzaAsync()).Errore;
+        }
+        catch (HttpRequestException ex)
+        {
+            return ex.Message;
+        }
+        finally
+        {
+            sincronizzazioneInCorso = false;
+        }
+    }
+
+    private async Task EseguiBackupAsync()
+    {
+        errore = null;
+        messaggio = null;
+        occupato = true;
+        backupInCorso = true;
+
+        try
+        {
+            var problema = await Api.EseguiBackupAsync();
+
+            if (problema is not null)
+                errore = $"Backup non riuscito: {problema}";
+        }
+        catch (HttpRequestException ex)
+        {
+            errore = $"Backup non riuscito: {ex.Message}";
+        }
+        finally
+        {
+            backupInCorso = false;
+        }
+
+        var riuscito = errore is null;
+
+        // Con rclone il backup è nella cartella locale: si porta subito su Drive, senza aspettare il timer.
+        var problemaSincronizzazione = riuscito && stato?.Configurazione.UltimaSincronizzazione is not null
+            ? await SincronizzaAsync()
+            : null;
+
+        await CaricaAsync();
+
+        if (!riuscito || stato is null)
+            return;
+
+        // Senza Drive o senza password il backup riesce ma resta solo locale: va detto chiaramente.
+        if (stato.Configurazione.CartellaCloud is null)
+            errore = "Backup completato solo su questo computer: Google Drive non trovato.";
+        else if (!stato.Configurazione.PasswordConfigurata)
+            errore = "Backup completato solo su questo computer: manca la password di cifratura, quindi non è stato copiato su Drive.";
+        else if (problemaSincronizzazione is not null)
+            errore = $"Backup completato, ma l'invio a Drive non è riuscito ({problemaSincronizzazione}): riprova il timer di rclone entro 5 minuti.";
+        else
+            messaggio = "Backup completato e copiato su Drive.";
+    }
+
+    private async Task RipristinaAsync()
+    {
+        if (stato?.Sincronizzazione.UltimoCloud is not { } ultimo)
+            return;
+
+        errore = null;
+        messaggio = null;
+        occupato = true;
+        ripristinoInCorso = true;
+
+        try
+        {
+            var (esito, problema) = await Api.RipristinaAsync(ultimo.Nome);
+
+            if (esito is not null)
+                messaggio = $"Database ripristinato da {esito.File}. La versione sostituita è in DBBackup/{esito.CopiaDiSicurezza}.";
+            else
+                errore = $"Ripristino non riuscito: {problema}";
+        }
+        catch (HttpRequestException ex)
+        {
+            errore = $"Ripristino non riuscito: {ex.Message}";
+        }
+        finally
+        {
+            ripristinoInCorso = false;
+            confermaRipristino = false;
+        }
+
+        // CaricaAsync azzera i messaggi: vanno ripristinati dopo.
+        var (esitoErrore, esitoMessaggio) = (errore, messaggio);
+
+        await CaricaAsync();
+
+        errore ??= esitoErrore;
+        messaggio = esitoMessaggio;
+    }
+
+    private async Task CambiaAutomaticoAsync(ChangeEventArgs e)
+    {
+        errore = null;
+        occupato = true;
+
+        try
+        {
+            if (e.Value is true)
+                await JobApi.StartAsync(JobBackup);
+            else
+                await JobApi.StopAsync(JobBackup);
+        }
+        catch (HttpRequestException ex)
+        {
+            errore = $"Operazione non riuscita: {ex.Message}";
+        }
+
+        await CaricaAsync();
+    }
+
+    #region Presentazione
+
+    private RenderFragment ElencoBackup(string titolo, List<FileBackupDto> backup) => __builder =>
+    {
+        <div class="card h-100">
+            <div class="card-body">
+                <h3 class="h6">@titolo <span class="text-body-secondary fw-normal">(@backup.Count)</span></h3>
+
+                @if (backup.Count == 0)
+                {
+                    <p class="small text-body-secondary mb-0">Nessuno.</p>
+                }
+                else
+                {
+                    <table class="table table-sm mb-0 small">
+                        <tbody>
+                        @foreach (var b in backup.Take(10))
+                        {
+                            <tr>
+                                <td class="text-nowrap">@b.Data.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</td>
+                                <td>
+                                    @(b.Computer ?? "—")
+                                    @if (b.Origine is not null)
+                                    {
+                                        <span class="badge text-bg-light border ms-1">@NomeOrigine(b.Origine)</span>
+                                    }
+                                </td>
+                                <td class="text-end text-nowrap">@Dimensione(b.Dimensione)</td>
+                            </tr>
+                        }
+                        </tbody>
+                    </table>
+
+                    @if (backup.Count > 10)
+                    {
+                        <div class="small text-body-secondary mt-1">e altri @(backup.Count - 10) più vecchi</div>
+                    }
+                }
+            </div>
+        </div>
+    };
+
+    private string IstruzioniCloud() => stato?.Sistema switch
+    {
+        "macOS" => "Installa Google Drive per desktop (brew install --cask google-drive) e fai il login: la cartella LifeCoreBackup viene creata al primo backup.",
+        "Linux" => "Google Drive per desktop non esiste per Linux: configura rclone e la sincronizzazione di ~/GoogleDrive/LifeCoreBackup (vedi LifeCore/Docs/Database.md).",
+        _ => "Configura Backup:CartellaCloud con una cartella sincronizzata nel cloud."
+    };
+
+    private static string TitoloSemaforo(StatoSincronizzazione stato) => stato switch
+    {
+        StatoSincronizzazione.Allineato => "Tutto al sicuro",
+        StatoSincronizzazione.CloudIndietro => "Il backup su Drive è indietro",
+        StatoSincronizzazione.CloudPiuRecente => "Su Drive ci sono dati più recenti",
+        StatoSincronizzazione.Divergenti => "Attenzione: dati modificati su due computer",
+        StatoSincronizzazione.DaVerificare => "Da verificare",
+        StatoSincronizzazione.NessunBackupCloud => "Nessun backup su Drive",
+        _ => "Google Drive non trovato"
+    };
+
+    private static string ClasseSemaforo(StatoSincronizzazione stato) => stato switch
+    {
+        StatoSincronizzazione.Allineato => "alert-success",
+        StatoSincronizzazione.CloudPiuRecente => "alert-primary",
+        StatoSincronizzazione.Divergenti => "alert-danger",
+        StatoSincronizzazione.CloudNonDisponibile => "alert-secondary",
+        _ => "alert-warning"
+    };
+
+    private static string IconaSemaforo(StatoSincronizzazione stato) => stato switch
+    {
+        StatoSincronizzazione.Allineato => "bi-shield-check",
+        StatoSincronizzazione.CloudPiuRecente => "bi-cloud-arrow-down",
+        StatoSincronizzazione.Divergenti => "bi-exclamation-octagon",
+        StatoSincronizzazione.CloudNonDisponibile => "bi-cloud-slash",
+        _ => "bi-exclamation-triangle"
+    };
+
+    private static string NomeOrigine(string? origine) => origine switch
+    {
+        "app" => "dall'app",
+        "job" => "automatico",
+        "script" => "da script",
+        _ => origine ?? "—"
+    };
+
+    private static string Dimensione(long byte_) =>
+        byte_ >= 1024 * 1024
+            ? (byte_ / 1024m / 1024m).ToString("N1", Italiano) + " MB"
+            : (byte_ / 1024m).ToString("N0", Italiano) + " KB";
+
+    /// <summary>
+    /// Tempo trascorso in parole: "5 minuti fa", "ieri", "il 12/10".
+    /// </summary>
+    private static string Quando(DateTimeOffset data)
+    {
+        var trascorso = DateTimeOffset.Now - data;
+
+        return trascorso.TotalMinutes switch
+        {
+            < 1 => "pochi secondi fa",
+            < 60 => $"{(int)trascorso.TotalMinutes} minuti fa",
+            < 60 * 24 => $"{(int)trascorso.TotalHours} ore fa",
+            < 60 * 48 => "ieri",
+            < 60 * 24 * 7 => $"{(int)trascorso.TotalDays} giorni fa",
+            _ => "il " + data.ToLocalTime().ToString("dd/MM/yyyy")
+        };
+    }
+
+    #endregion
+}

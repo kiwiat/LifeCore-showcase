@@ -1,0 +1,29 @@
+@inject IJSRuntime JS
+
+<button type="button"
+        class="theme-toggle"
+        title="@(_isDark ? "Passa al tema chiaro" : "Passa al tema scuro")"
+        aria-label="@(_isDark ? "Passa al tema chiaro" : "Passa al tema scuro")"
+        @onclick="ToggleAsync">
+    @(_isDark ? "☀️" : "🌙")
+</button>
+
+@code {
+    private bool _isDark;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+        {
+            return;
+        }
+
+        _isDark = await JS.InvokeAsync<string>("lifeCoreTheme.get") == "dark";
+        StateHasChanged();
+    }
+
+    private async Task ToggleAsync()
+    {
+        _isDark = await JS.InvokeAsync<string>("lifeCoreTheme.toggle") == "dark";
+    }
+}

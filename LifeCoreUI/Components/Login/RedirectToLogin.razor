@@ -1,0 +1,18 @@
+@inject Microsoft.JSInterop.IJSRuntime JS
+
+<p>Reindirizzamento al login...</p>
+
+@code {
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            await JS.InvokeVoidAsync(
+                "open",
+                "/login",
+                "_self");
+        }
+    }
+
+}

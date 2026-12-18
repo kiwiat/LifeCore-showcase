@@ -1,0 +1,547 @@
+/* =====================================================================
+   Temi grafici di LifeCore
+   ---------------------------------------------------------------------
+   La palette è nell'attributo data-palette di <html> (vedi App.razor):
+   classico | vetro | aurora | sabbia. Si combina con data-bs-theme
+   (chiaro/scuro), quindi ogni tema ha due blocchi di variabili.
+
+   "classico" non è definito qui: è app.css così com'è.
+   I temi nuovi condividono le regole di vetro e animazione (sezioni 2-4),
+   pilotate dalle variabili --tema-*: per aggiungere un tema basta
+   un nuovo blocco di variabili nella sezione 1.
+   ===================================================================== */
+
+
+/* =====================================================================
+   1. Palette
+   ===================================================================== */
+
+/* --- Vetro: liquid glass chiaro e luminoso --------------------------- */
+
+:root[data-palette="vetro"] {
+    --app-primary: #0A6CFF;
+    --app-primary-hover: #0057D9;
+    --app-primary-light: #DCEBFF;
+    --app-on-primary: #FFFFFF;
+
+    --app-background: #EEF3FB;
+    --app-surface: rgba(255, 255, 255, 0.62);
+    --app-text: #0F172A;
+    --app-text-secondary: #475569;
+    --app-border: rgba(15, 23, 42, 0.10);
+
+    --app-sidebar: rgba(255, 255, 255, 0.45);
+    --app-sidebar-hover: rgba(10, 108, 255, 0.10);
+    --app-sidebar-active: #0A6CFF;
+    --tema-sidebar-testo: #1E293B;
+
+    --tema-sfondo:
+        radial-gradient(40rem 30rem at 8% 12%, rgba(125, 190, 255, 0.55), transparent 70%),
+        radial-gradient(36rem 28rem at 92% 6%, rgba(196, 170, 255, 0.50), transparent 70%),
+        radial-gradient(42rem 32rem at 78% 92%, rgba(120, 230, 200, 0.45), transparent 70%),
+        radial-gradient(30rem 24rem at 18% 88%, rgba(255, 196, 222, 0.45), transparent 70%),
+        #EEF3FB;
+
+    --tema-vetro: rgba(255, 255, 255, 0.58);
+    --tema-vetro-forte: rgba(255, 255, 255, 0.82);
+    --tema-bordo-vetro: rgba(255, 255, 255, 0.75);
+    --tema-riflesso: rgba(255, 255, 255, 0.9);
+    --tema-ombra: 0 8px 32px rgba(31, 56, 135, 0.12);
+    --tema-ombra-hover: 0 18px 44px rgba(31, 56, 135, 0.20);
+    --tema-sfocatura: 22px;
+    --tema-pulsante: linear-gradient(135deg, #3B8BFF, #0A6CFF 55%, #5B4BFF);
+}
+
+:root[data-palette="vetro"][data-bs-theme="dark"] {
+    --app-primary: #5AA8FF;
+    --app-primary-hover: #86C0FF;
+    --app-primary-light: #0B2A55;
+    --app-on-primary: #04203F;
+
+    --app-background: #0A0F1E;
+    --app-surface: rgba(22, 30, 52, 0.55);
+    --app-text: #E8EEF9;
+    --app-text-secondary: #9AA9C2;
+    --app-border: rgba(255, 255, 255, 0.10);
+
+    --app-sidebar: rgba(14, 20, 38, 0.55);
+    --app-sidebar-hover: rgba(90, 168, 255, 0.14);
+    --app-sidebar-active: #2F7BEA;
+    --tema-sidebar-testo: #D7E1F2;
+
+    --tema-sfondo:
+        radial-gradient(40rem 30rem at 8% 12%, rgba(37, 99, 235, 0.35), transparent 70%),
+        radial-gradient(36rem 28rem at 92% 6%, rgba(124, 58, 237, 0.32), transparent 70%),
+        radial-gradient(42rem 32rem at 78% 92%, rgba(13, 148, 136, 0.30), transparent 70%),
+        #0A0F1E;
+
+    --tema-vetro: rgba(22, 30, 52, 0.55);
+    --tema-vetro-forte: rgba(18, 25, 44, 0.85);
+    --tema-bordo-vetro: rgba(255, 255, 255, 0.10);
+    --tema-riflesso: rgba(255, 255, 255, 0.14);
+    --tema-ombra: 0 8px 32px rgba(0, 0, 0, 0.35);
+    --tema-ombra-hover: 0 18px 44px rgba(0, 0, 0, 0.5);
+    --tema-pulsante: linear-gradient(135deg, #7DBBFF, #5AA8FF 55%, #8E7DFF);
+}
+
+/* --- Aurora: vetro profondo, colori dell'aurora boreale -------------- */
+
+:root[data-palette="aurora"] {
+    --app-primary: #6D28D9;
+    --app-primary-hover: #5B21B6;
+    --app-primary-light: #EDE4FF;
+    --app-on-primary: #FFFFFF;
+
+    --app-background: #EEEAFB;
+    --app-surface: rgba(255, 255, 255, 0.55);
+    --app-text: #1B1530;
+    --app-text-secondary: #5B5375;
+    --app-border: rgba(40, 20, 90, 0.12);
+
+    --app-sidebar: rgba(36, 22, 74, 0.82);
+    --app-sidebar-hover: rgba(255, 255, 255, 0.10);
+    --app-sidebar-active: #7C3AED;
+    --tema-sidebar-testo: #E9E3FF;
+
+    --tema-sfondo:
+        radial-gradient(44rem 30rem at 15% 0%, rgba(124, 58, 237, 0.38), transparent 70%),
+        radial-gradient(40rem 30rem at 100% 40%, rgba(52, 211, 153, 0.35), transparent 70%),
+        radial-gradient(36rem 28rem at 30% 100%, rgba(59, 130, 246, 0.30), transparent 70%),
+        #EEEAFB;
+
+    --tema-vetro: rgba(255, 255, 255, 0.55);
+    --tema-vetro-forte: rgba(255, 255, 255, 0.82);
+    --tema-bordo-vetro: rgba(255, 255, 255, 0.7);
+    --tema-riflesso: rgba(255, 255, 255, 0.85);
+    --tema-ombra: 0 8px 32px rgba(76, 29, 149, 0.14);
+    --tema-ombra-hover: 0 18px 44px rgba(76, 29, 149, 0.24);
+    --tema-sfocatura: 24px;
+    --tema-pulsante: linear-gradient(135deg, #8B5CF6, #6D28D9 55%, #0EA5A4);
+}
+
+:root[data-palette="aurora"][data-bs-theme="dark"] {
+    --app-primary: #34D399;
+    --app-primary-hover: #6EE7B7;
+    --app-primary-light: #06392B;
+    --app-on-primary: #022C22;
+
+    --app-background: #060914;
+    --app-surface: rgba(16, 20, 42, 0.5);
+    --app-text: #ECEBFF;
+    --app-text-secondary: #A3A0C8;
+    --app-border: rgba(255, 255, 255, 0.09);
+
+    --app-sidebar: rgba(10, 12, 30, 0.6);
+    --app-sidebar-hover: rgba(52, 211, 153, 0.12);
+    --app-sidebar-active: #0F9F73;
+    --tema-sidebar-testo: #D9DBFF;
+
+    --tema-sfondo:
+        radial-gradient(46rem 26rem at 20% -5%, rgba(52, 211, 153, 0.30), transparent 70%),
+        radial-gradient(42rem 30rem at 95% 25%, rgba(139, 92, 246, 0.38), transparent 70%),
+        radial-gradient(40rem 30rem at 40% 105%, rgba(37, 99, 235, 0.30), transparent 70%),
+        radial-gradient(24rem 18rem at 70% 60%, rgba(236, 72, 153, 0.12), transparent 70%),
+        #060914;
+
+    --tema-vetro: rgba(16, 20, 42, 0.5);
+    --tema-vetro-forte: rgba(12, 15, 34, 0.86);
+    --tema-bordo-vetro: rgba(255, 255, 255, 0.09);
+    --tema-riflesso: rgba(255, 255, 255, 0.12);
+    --tema-ombra: 0 8px 32px rgba(0, 0, 0, 0.45);
+    --tema-ombra-hover: 0 18px 48px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(52, 211, 153, 0.15);
+    --tema-pulsante: linear-gradient(135deg, #6EE7B7, #34D399 50%, #22D3EE);
+}
+
+/* --- Sabbia: caldo e calmo, quasi niente trasparenze ----------------- */
+
+:root[data-palette="sabbia"] {
+    --app-primary: #C2410C;
+    --app-primary-hover: #9A3412;
+    --app-primary-light: #FDE7D9;
+    --app-on-primary: #FFFFFF;
+
+    --app-background: #F6F1E9;
+    --app-surface: rgba(255, 252, 246, 0.92);
+    --app-text: #2B2520;
+    --app-text-secondary: #75695E;
+    --app-border: rgba(80, 60, 40, 0.14);
+
+    --app-sidebar: #3B342D;
+    --app-sidebar-hover: rgba(255, 255, 255, 0.08);
+    --app-sidebar-active: #C2410C;
+    --tema-sidebar-testo: #EDE4D8;
+
+    --tema-sfondo:
+        radial-gradient(50rem 30rem at 100% 0%, rgba(226, 169, 131, 0.28), transparent 70%),
+        radial-gradient(40rem 30rem at 0% 100%, rgba(138, 154, 123, 0.22), transparent 70%),
+        #F6F1E9;
+
+    --tema-vetro: rgba(255, 252, 246, 0.9);
+    --tema-vetro-forte: rgba(255, 252, 246, 0.97);
+    --tema-bordo-vetro: rgba(80, 60, 40, 0.10);
+    --tema-riflesso: rgba(255, 255, 255, 0.6);
+    --tema-ombra: 0 6px 24px rgba(80, 55, 30, 0.08);
+    --tema-ombra-hover: 0 14px 36px rgba(80, 55, 30, 0.14);
+    --tema-sfocatura: 8px;
+    --tema-pulsante: linear-gradient(135deg, #D9622B, #C2410C);
+}
+
+:root[data-palette="sabbia"][data-bs-theme="dark"] {
+    --app-primary: #FB923C;
+    --app-primary-hover: #FDBA74;
+    --app-primary-light: #431D07;
+    --app-on-primary: #431407;
+
+    --app-background: #1C1917;
+    --app-surface: rgba(41, 37, 36, 0.92);
+    --app-text: #F5F0E8;
+    --app-text-secondary: #B5A99A;
+    --app-border: rgba(255, 240, 220, 0.10);
+
+    --app-sidebar: #141110;
+    --app-sidebar-hover: rgba(255, 255, 255, 0.06);
+    --app-sidebar-active: #9A3412;
+    --tema-sidebar-testo: #E7DDD0;
+
+    --tema-sfondo:
+        radial-gradient(50rem 30rem at 100% 0%, rgba(251, 146, 60, 0.10), transparent 70%),
+        radial-gradient(40rem 30rem at 0% 100%, rgba(138, 154, 123, 0.10), transparent 70%),
+        #1C1917;
+
+    --tema-vetro: rgba(41, 37, 36, 0.9);
+    --tema-vetro-forte: rgba(41, 37, 36, 0.97);
+    --tema-bordo-vetro: rgba(255, 240, 220, 0.08);
+    --tema-riflesso: rgba(255, 255, 255, 0.05);
+    --tema-ombra: 0 6px 24px rgba(0, 0, 0, 0.35);
+    --tema-ombra-hover: 0 14px 36px rgba(0, 0, 0, 0.5);
+    --tema-pulsante: linear-gradient(135deg, #FDBA74, #FB923C);
+}
+
+
+/* =====================================================================
+   2. Base comune dei temi nuovi
+   ===================================================================== */
+
+:root[data-palette]:not([data-palette="classico"]) {
+    --tema-raggio: 1.1rem;
+    --tema-molla: cubic-bezier(0.34, 1.56, 0.64, 1);
+    --tema-morbido: cubic-bezier(0.22, 1, 0.36, 1);
+
+    --bs-body-bg: var(--tema-vetro-forte);
+    --bs-body-color: var(--app-text);
+    --bs-border-color: var(--app-border);
+    --bs-secondary-color: var(--app-text-secondary);
+    --bs-link-color: var(--app-primary);
+    --bs-link-hover-color: var(--app-primary-hover);
+    --bs-primary: var(--app-primary);
+}
+
+/* Lo sfondo colorato è ciò che rende visibile il vetro: resta fermo mentre si scorre. */
+:root[data-palette]:not([data-palette="classico"]) body {
+    background: var(--tema-sfondo);
+    background-attachment: fixed;
+    color: var(--app-text);
+}
+
+:root[data-palette]:not([data-palette="classico"]) #app,
+:root[data-palette]:not([data-palette="classico"]) main,
+:root[data-palette]:not([data-palette="classico"]) article {
+    background: transparent;
+}
+
+:root[data-palette]:not([data-palette="classico"]) h1,
+:root[data-palette]:not([data-palette="classico"]) .h1 {
+    font-weight: 700;
+    letter-spacing: -0.02em;
+}
+
+
+/* =====================================================================
+   3. Vetro
+   ===================================================================== */
+
+/* Superfici in vetro: card, pannelli della Home, finestre modali, menu. */
+:root[data-palette]:not([data-palette="classico"]) .card,
+:root[data-palette]:not([data-palette="classico"]) .welcome-section,
+:root[data-palette]:not([data-palette="classico"]) .summary-card,
+:root[data-palette]:not([data-palette="classico"]) .home-panel,
+:root[data-palette]:not([data-palette="classico"]) .login-card,
+:root[data-palette]:not([data-palette="classico"]) .modal-content,
+:root[data-palette]:not([data-palette="classico"]) .palette-menu {
+    background: var(--tema-vetro) !important;
+    border: 1px solid var(--tema-bordo-vetro) !important;
+    border-radius: var(--tema-raggio) !important;
+    box-shadow: var(--tema-ombra), inset 0 1px 0 var(--tema-riflesso) !important;
+    backdrop-filter: blur(var(--tema-sfocatura, 20px)) saturate(170%);
+    -webkit-backdrop-filter: blur(var(--tema-sfocatura, 20px)) saturate(170%);
+}
+
+/* Pagina di login: lascia vedere lo sfondo del tema dietro la card. */
+:root[data-palette]:not([data-palette="classico"]) .login-page {
+    background: transparent;
+}
+
+/* L'intestazione delle card resta trasparente sul vetro. */
+:root[data-palette]:not([data-palette="classico"]) .card-header {
+    background: transparent;
+    border-bottom-color: var(--tema-bordo-vetro);
+}
+
+/* Tabelle e numeri: niente trasparenza sotto il testo, per leggerli bene. */
+:root[data-palette]:not([data-palette="classico"]) .table {
+    --bs-table-bg: transparent;
+    --bs-table-color: var(--app-text);
+    --bs-table-border-color: var(--app-border);
+    --bs-table-hover-bg: color-mix(in srgb, var(--app-primary) 7%, transparent);
+}
+
+:root[data-palette]:not([data-palette="classico"]) .table > :not(caption) > * > * {
+    transition: background-color 0.2s ease;
+}
+
+:root[data-palette]:not([data-palette="classico"]) .table > tbody > tr:hover > * {
+    background-color: color-mix(in srgb, var(--app-primary) 7%, transparent);
+}
+
+/* Barra in alto: vetro appiccicato in cima alla pagina. */
+:root[data-palette]:not([data-palette="classico"]) main > .top-row {
+    background: var(--tema-vetro);
+    border-bottom: 1px solid var(--tema-bordo-vetro);
+    backdrop-filter: blur(var(--tema-sfocatura, 20px)) saturate(170%);
+    -webkit-backdrop-filter: blur(var(--tema-sfocatura, 20px)) saturate(170%);
+}
+
+/* Sidebar in vetro, con testi del tema. */
+:root[data-palette]:not([data-palette="classico"]) .sidebar,
+:root[data-palette]:not([data-palette="classico"]) .sidebar .top-row,
+:root[data-palette]:not([data-palette="classico"]) .nav-scrollable {
+    background: var(--app-sidebar);
+}
+
+:root[data-palette]:not([data-palette="classico"]) .sidebar {
+    border-right: 1px solid var(--tema-bordo-vetro);
+    backdrop-filter: blur(calc(var(--tema-sfocatura, 20px) + 6px)) saturate(180%);
+    -webkit-backdrop-filter: blur(calc(var(--tema-sfocatura, 20px) + 6px)) saturate(180%);
+}
+
+:root[data-palette]:not([data-palette="classico"]) .sidebar .top-row {
+    border-bottom-color: var(--tema-bordo-vetro);
+}
+
+:root[data-palette]:not([data-palette="classico"]) .navbar-brand,
+:root[data-palette]:not([data-palette="classico"]) .navbar-brand:hover {
+    color: var(--tema-sidebar-testo);
+    font-weight: 700;
+    letter-spacing: -0.01em;
+}
+
+:root[data-palette]:not([data-palette="classico"]) .nav-item .nav-link {
+    color: var(--tema-sidebar-testo);
+    border-radius: 0.8rem;
+}
+
+:root[data-palette]:not([data-palette="classico"]) .nav-item .nav-link:hover {
+    background-color: var(--app-sidebar-hover);
+    color: var(--tema-sidebar-testo);
+}
+
+:root[data-palette]:not([data-palette="classico"]) .nav-item a.active {
+    background: var(--tema-pulsante);
+    color: var(--app-on-primary);
+    box-shadow: 0 6px 18px color-mix(in srgb, var(--app-primary) 40%, transparent);
+}
+
+/* Campi dei form: leggermente traslucidi, con alone colorato al focus. */
+:root[data-palette]:not([data-palette="classico"]) .form-control,
+:root[data-palette]:not([data-palette="classico"]) .form-select {
+    background-color: var(--tema-vetro-forte);
+    border-color: var(--app-border);
+    color: var(--app-text);
+    border-radius: 0.7rem;
+    transition: border-color 0.2s ease, box-shadow 0.25s var(--tema-morbido);
+}
+
+:root[data-palette]:not([data-palette="classico"]) .form-control:focus,
+:root[data-palette]:not([data-palette="classico"]) .form-select:focus {
+    border-color: var(--app-primary);
+    box-shadow: 0 0 0 0.25rem color-mix(in srgb, var(--app-primary) 22%, transparent);
+}
+
+/* Pulsanti: pillole, con il primario a gradiente. */
+:root[data-palette]:not([data-palette="classico"]) .btn {
+    border-radius: 0.75rem;
+    font-weight: 500;
+}
+
+:root[data-palette]:not([data-palette="classico"]) .btn-primary {
+    background: var(--tema-pulsante);
+    border-color: transparent;
+    color: var(--app-on-primary) !important;
+    box-shadow: 0 4px 14px color-mix(in srgb, var(--app-primary) 35%, transparent);
+}
+
+:root[data-palette]:not([data-palette="classico"]) .btn-primary:hover,
+:root[data-palette]:not([data-palette="classico"]) .btn-primary:focus {
+    background: var(--tema-pulsante);
+    border-color: transparent;
+    filter: brightness(1.06);
+}
+
+/* Il pulsante tema (☀️/🌙) e quello delle palette in vetro. */
+:root[data-palette]:not([data-palette="classico"]) .theme-toggle,
+:root[data-palette]:not([data-palette="classico"]) .palette-toggle {
+    background: var(--tema-vetro);
+    border-color: var(--tema-bordo-vetro);
+    box-shadow: inset 0 1px 0 var(--tema-riflesso);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+}
+
+/* Avvisi e badge: angoli morbidi come il resto. */
+:root[data-palette]:not([data-palette="classico"]) .alert {
+    border-radius: var(--tema-raggio);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+}
+
+:root[data-palette]:not([data-palette="classico"]) .badge {
+    border-radius: 999px;
+}
+
+/* Sfondo delle finestre modali: sfoca la pagina invece di oscurarla soltanto. */
+:root[data-palette]:not([data-palette="classico"]) .modal.show.d-block {
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
+}
+
+
+/* =====================================================================
+   4. Animazioni "bouncy"
+   ===================================================================== */
+
+/* Ingresso delle pagine: i blocchi salgono uno dopo l'altro. */
+:root[data-palette]:not([data-palette="classico"]) article.content > * {
+    animation: tema-entra 0.55s var(--tema-morbido) both;
+}
+
+:root[data-palette]:not([data-palette="classico"]) article.content > *:nth-child(2) { animation-delay: 0.04s; }
+:root[data-palette]:not([data-palette="classico"]) article.content > *:nth-child(3) { animation-delay: 0.08s; }
+:root[data-palette]:not([data-palette="classico"]) article.content > *:nth-child(4) { animation-delay: 0.12s; }
+:root[data-palette]:not([data-palette="classico"]) article.content > *:nth-child(5) { animation-delay: 0.16s; }
+:root[data-palette]:not([data-palette="classico"]) article.content > *:nth-child(n+6) { animation-delay: 0.2s; }
+
+/* Card piccole (statistiche, saldo, pannelli): si sollevano con un rimbalzo. */
+:root[data-palette]:not([data-palette="classico"]) .card,
+:root[data-palette]:not([data-palette="classico"]) .summary-card,
+:root[data-palette]:not([data-palette="classico"]) .quick-action {
+    transition: transform 0.45s var(--tema-molla), box-shadow 0.35s ease;
+}
+
+:root[data-palette]:not([data-palette="classico"]) .card.h-100:hover,
+:root[data-palette]:not([data-palette="classico"]) .summary-card:hover {
+    transform: translateY(-4px) scale(1.012);
+    box-shadow: var(--tema-ombra-hover), inset 0 1px 0 var(--tema-riflesso) !important;
+}
+
+:root[data-palette]:not([data-palette="classico"]) .quick-action:hover {
+    transform: translateX(4px);
+}
+
+/* Pulsanti: si gonfiano al passaggio e si schiacciano al clic. */
+:root[data-palette]:not([data-palette="classico"]) .btn,
+:root[data-palette]:not([data-palette="classico"]) .theme-toggle {
+    transition: transform 0.35s var(--tema-molla), box-shadow 0.25s ease, filter 0.2s ease, background-color 0.2s ease;
+}
+
+:root[data-palette]:not([data-palette="classico"]) .btn:hover:not(:disabled) {
+    transform: translateY(-2px);
+}
+
+:root[data-palette]:not([data-palette="classico"]) .btn:active:not(:disabled) {
+    transform: scale(0.94);
+    transition-duration: 0.08s;
+}
+
+:root[data-palette]:not([data-palette="classico"]) .theme-toggle:hover {
+    transform: rotate(20deg) scale(1.08);
+}
+
+:root[data-palette]:not([data-palette="classico"]) .theme-toggle:active {
+    transform: scale(0.88);
+}
+
+/* Menu laterale: la voce scivola e l'icona rimbalza. */
+:root[data-palette]:not([data-palette="classico"]) .nav-item .nav-link {
+    transition: background-color 0.2s ease, transform 0.35s var(--tema-molla), box-shadow 0.3s ease;
+}
+
+:root[data-palette]:not([data-palette="classico"]) .nav-item .nav-link:hover {
+    transform: translateX(4px);
+}
+
+:root[data-palette]:not([data-palette="classico"]) .nav-item .nav-link .bi {
+    transition: transform 0.45s var(--tema-molla);
+}
+
+:root[data-palette]:not([data-palette="classico"]) .nav-item .nav-link:hover .bi {
+    transform: scale(1.22) rotate(-8deg);
+}
+
+/* Finestre modali e avvisi: compaiono con un piccolo rimbalzo. */
+:root[data-palette]:not([data-palette="classico"]) .modal.show.d-block .modal-dialog {
+    animation: tema-pop 0.45s var(--tema-molla) both;
+}
+
+:root[data-palette]:not([data-palette="classico"]) .alert {
+    animation: tema-pop 0.4s var(--tema-molla) both;
+}
+
+/* Badge e casella "Applica round-up": piccolo scatto quando cambiano. */
+:root[data-palette]:not([data-palette="classico"]) .form-check-input {
+    transition: transform 0.3s var(--tema-molla), background-color 0.15s ease;
+}
+
+:root[data-palette]:not([data-palette="classico"]) .form-check-input:checked {
+    animation: tema-scatto 0.35s var(--tema-molla);
+}
+
+/* Righe delle tabelle: entrano in sequenza. */
+:root[data-palette]:not([data-palette="classico"]) .table > tbody > tr {
+    animation: tema-entra 0.4s var(--tema-morbido) both;
+}
+
+:root[data-palette]:not([data-palette="classico"]) .table > tbody > tr:nth-child(2) { animation-delay: 0.02s; }
+:root[data-palette]:not([data-palette="classico"]) .table > tbody > tr:nth-child(3) { animation-delay: 0.04s; }
+:root[data-palette]:not([data-palette="classico"]) .table > tbody > tr:nth-child(4) { animation-delay: 0.06s; }
+:root[data-palette]:not([data-palette="classico"]) .table > tbody > tr:nth-child(5) { animation-delay: 0.08s; }
+:root[data-palette]:not([data-palette="classico"]) .table > tbody > tr:nth-child(n+6) { animation-delay: 0.1s; }
+
+@keyframes tema-entra {
+    from {
+        opacity: 0;
+        transform: translateY(10px);
+    }
+}
+
+@keyframes tema-pop {
+    from {
+        opacity: 0;
+        transform: scale(0.92) translateY(8px);
+    }
+}
+
+@keyframes tema-scatto {
+    50% {
+        transform: scale(1.25);
+    }
+}
+
+/* Chi ha chiesto al sistema meno animazioni non le vede. */
+@media (prefers-reduced-motion: reduce) {
+    :root[data-palette] *,
+    :root[data-palette] *::before,
+    :root[data-palette] *::after {
+        animation: none !important;
+        transition: none !important;
+    }
+}

@@ -1,0 +1,69 @@
+@inject IJSRuntime JS
+
+<div class="palette-selector">
+    <button type="button"
+            class="palette-toggle"
+            title="Cambia tema"
+            aria-label="Cambia tema"
+            aria-expanded="@_aperto"
+            @onclick="() => _aperto = !_aperto">
+        <span class="bi bi-palette"></span>
+    </button>
+
+    @if (_aperto)
+    {
+        @* Clic fuori dal menu: lo chiude. *@
+        <div class="palette-sfondo" @onclick="() => _aperto = false"></div>
+
+        <div class="palette-menu" role="menu">
+            @foreach (var tema in Temi)
+            {
+                <button type="button"
+                        role="menuitemradio"
+                        aria-checked="@(tema.Id == _attivo)"
+                        class="palette-voce @(tema.Id == _attivo ? "attiva" : "")"
+                        @onclick="() => ScegliAsync(tema.Id)">
+                    <span class="palette-campione" style="background: @tema.Campione"></span>
+                    <span class="palette-testi">
+                        <span class="palette-nome">@tema.Nome</span>
+                        <span class="palette-descrizione">@tema.Descrizione</span>
+                    </span>
+                    @if (tema.Id == _attivo)
+                    {
+                        <span class="bi bi-check-lg"></span>
+                    }
+                </button>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    private record Tema(string Id, string Nome, string Descrizione, string Campione);
+
+    private static readonly Tema[] Temi =
+    [
+        new("classico", "Classico", "Quello di sempre", "linear-gradient(135deg, #0F766E, #172033)"),
+        new("vetro", "Vetro", "Liquid glass, chiaro e luminoso", "linear-gradient(135deg, #a5d8ff, #d0bfff 50%, #96f2d7)"),
+        new("aurora", "Aurora", "Vetro profondo, aurora boreale", "linear-gradient(135deg, #0b1026, #7c3aed 55%, #34d399)"),
+        new("sabbia", "Sabbia", "Caldo e calmo, toni naturali", "linear-gradient(135deg, #f6efe4, #e2a983 55%, #8a9a7b)")
+    ];
+
+    private string _attivo = "classico";
+    private bool _aperto;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+            return;
+
+        _attivo = await JS.InvokeAsync<string>("lifeCorePalette.get");
+        StateHasChanged();
+    }
+
+    private async Task ScegliAsync(string id)
+    {
+        _attivo = await JS.InvokeAsync<string>("lifeCorePalette.set", id);
+        _aperto = false;
+    }
+}

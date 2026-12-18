@@ -1,0 +1,45 @@
+﻿<Project Sdk="Microsoft.NET.Sdk.Web">
+
+    <PropertyGroup>
+        <TargetFramework>net10.0</TargetFramework>
+        <Nullable>enable</Nullable>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <UserSecretsId>8506fa46-e502-402a-b806-587ae3b93d2c</UserSecretsId>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <PackageReference Include="FluentValidation" Version="12.1.1" />
+        <PackageReference Include="FluentValidation.DependencyInjectionExtensions" Version="12.1.1" />
+        <PackageReference Include="MediatR" Version="12.5.0" />
+        <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.16" />
+        <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" Version="10.0.16" />
+        <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.16" />
+        <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.16">
+            <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+            <PrivateAssets>all</PrivateAssets>
+        </PackageReference>
+        <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="10.0.16" />
+        <PackageReference Include="Serilog.AspNetCore" Version="10.0.0" />
+        <!-- Dipendenza indiretta (JwtBearer, SqlClient), fissata qui: la 10.0.2 ha una vulnerabilità nota. -->
+        <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
+        <PackageReference Include="System.Security.Cryptography.Pkcs" Version="10.0.16" />
+        <PackageReference Include="Serilog.Sinks.MSSqlServer" Version="10.0.0" />
+        <PackageReference Include="Swashbuckle.AspNetCore.SwaggerUI" Version="10.2.3" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <Folder Include="BackgroundJobs\DatabaseBackup\Interfaces\" />
+        <Folder Include="Features\Fatture\DTOs\" />
+        <Folder Include="Features\Fatture\Validators\Queries\" />
+    </ItemGroup>
+
+    <ItemGroup>
+      <ProjectReference Include="..\LifeCore.ServiceDefaults\LifeCore.ServiceDefaults.csproj" />
+    </ItemGroup>
+
+    <ItemGroup>
+      <!-- Impronta del database: stesso file usato dagli script di backup. -->
+      <EmbeddedResource Include="..\scripts\sql\impronta.sql" LogicalName="LifeCore.impronta.sql" />
+    </ItemGroup>
+
+</Project>

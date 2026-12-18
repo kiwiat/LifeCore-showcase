@@ -1,0 +1,117 @@
+.navbar-toggler {
+    appearance: none;
+    cursor: pointer;
+    width: 3.5rem;
+    height: 2.5rem;
+    color: #CBD5E1;
+    position: absolute;
+    top: 0.75rem;
+    right: 1rem;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 0.5rem;
+    background: rgba(255, 255, 255, 0.06)
+    url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 30'%3e%3cpath stroke='rgba%28203, 213, 225, 1%29' stroke-linecap='round' stroke-miterlimit='10' stroke-width='2' d='M4 7h22M4 15h22M4 23h22'/%3e%3c/svg%3e")
+    no-repeat center/1.5rem;
+}
+
+.navbar-toggler:hover {
+    background-color: rgba(255, 255, 255, 0.1);
+}
+
+.navbar-toggler:checked {
+    background-color: rgba(255, 255, 255, 0.15);
+}
+
+.top-row {
+    min-height: 4rem;
+    background-color: var(--app-sidebar);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.navbar-brand {
+    color: #ffffff;
+    font-size: 1.1rem;
+    font-weight: 600;
+    text-decoration: none;
+}
+
+.navbar-brand:hover {
+    color: #ffffff;
+}
+
+.bi {
+    display: inline-block;
+    width: 1.25rem;
+    margin-right: 0.75rem;
+    font-size: 1.1rem;
+    line-height: 1;
+    text-align: center;
+    flex-shrink: 0;
+}
+
+.nav-item {
+    font-size: 0.9rem;
+    padding-bottom: 0.35rem;
+}
+
+.nav-item:first-of-type {
+    padding-top: 1rem;
+}
+
+.nav-item:last-of-type {
+    padding-bottom: 1rem;
+}
+
+.nav-item ::deep .nav-link {
+    color: #CBD5E1;
+    background: transparent;
+    border: none;
+    border-radius: 0.5rem;
+
+    min-height: 3rem;
+    padding: 0.65rem 0.9rem;
+
+    display: flex;
+    align-items: center;
+
+    line-height: 1.5;
+    width: 100%;
+
+    font-weight: 500;
+    text-decoration: none;
+
+    transition:
+            background-color 0.15s ease,
+            color 0.15s ease;
+}
+
+.nav-item ::deep .nav-link:hover {
+    background-color: var(--app-sidebar-hover);
+    color: #ffffff;
+}
+
+.nav-item ::deep a.active {
+    background-color: var(--app-sidebar-active);
+    color: #ffffff;
+}
+
+.nav-scrollable {
+    display: none;
+    background-color: var(--app-sidebar);
+}
+
+.navbar-toggler:checked ~ .nav-scrollable {
+    display: block;
+}
+
+@media (min-width: 641px) {
+    .navbar-toggler {
+        display: none;
+    }
+
+    .nav-scrollable {
+        display: block;
+        height: calc(100vh - 4rem);
+        overflow-y: auto;
+    }
+}

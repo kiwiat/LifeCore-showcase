@@ -1,0 +1,263 @@
+.home-page {
+    max-width: 1200px;
+    margin: 0 auto;
+    padding: 2rem 1rem;
+}
+
+.welcome-section {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 2rem;
+    padding: 2rem;
+    margin-bottom: 1.5rem;
+    border: 1px solid var(--bs-border-color);
+    border-radius: 1rem;
+    background: var(--bs-body-bg);
+}
+
+.welcome-eyebrow {
+    font-size: 0.75rem;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+    color: var(--bs-secondary-color);
+}
+
+.welcome-section h1 {
+    margin: 0.4rem 0 0;
+    font-size: 2rem;
+}
+
+.welcome-section p {
+    margin: 0.5rem 0 0;
+    color: var(--bs-secondary-color);
+}
+
+.platform-status {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.75rem 1rem;
+    border: 1px solid var(--bs-border-color);
+    border-radius: 0.75rem;
+}
+
+.platform-status div {
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+}
+
+.platform-status span:last-child {
+    color: var(--bs-secondary-color);
+    font-size: 0.85rem;
+}
+
+.status-dot {
+    width: 0.7rem;
+    height: 0.7rem;
+    flex-shrink: 0;
+    border-radius: 50%;
+    display: inline-block;
+}
+
+.status-dot.healthy {
+    background: #198754;
+}
+
+.summary-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 1rem;
+    margin-bottom: 1.5rem;
+}
+
+.summary-card {
+    display: flex;
+    flex-direction: column;
+    padding: 1.25rem;
+    border: 1px solid var(--bs-border-color);
+    border-radius: 0.75rem;
+    background: var(--bs-body-bg);
+}
+
+.summary-label {
+    font-size: 0.85rem;
+    color: var(--bs-secondary-color);
+}
+
+.summary-value {
+    margin-top: 0.5rem;
+    font-size: 1.8rem;
+}
+
+.summary-description {
+    margin-top: 0.25rem;
+    font-size: 0.85rem;
+    color: var(--bs-secondary-color);
+}
+
+.home-grid {
+    display: grid;
+    grid-template-columns: 2fr 1fr;
+    gap: 1rem;
+    margin-bottom: 1.5rem;
+}
+
+.home-panel {
+    border: 1px solid var(--bs-border-color);
+    border-radius: 0.75rem;
+    background: var(--bs-body-bg);
+    overflow: hidden;
+}
+
+.panel-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 1rem;
+    padding: 1.25rem 1.5rem;
+    border-bottom: 1px solid var(--bs-border-color);
+}
+
+.panel-header h2 {
+    margin: 0;
+    font-size: 1.15rem;
+}
+
+.panel-header p {
+    margin: 0.25rem 0 0;
+    color: var(--bs-secondary-color);
+    font-size: 0.85rem;
+}
+
+.panel-link {
+    text-decoration: none;
+    font-size: 0.85rem;
+}
+
+.health-mini-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 0.75rem;
+    padding: 1rem 1.5rem 1.5rem;
+}
+
+.health-mini-card {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 1rem;
+    border: 1px solid var(--bs-border-color);
+    border-radius: 0.6rem;
+}
+
+.health-mini-card div {
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+}
+
+.health-mini-card span:last-child {
+    color: var(--bs-secondary-color);
+    font-size: 0.8rem;
+}
+
+.quick-actions {
+    display: flex;
+    flex-direction: column;
+}
+
+.quick-action {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    padding: 1rem 1.5rem;
+    color: inherit;
+    text-decoration: none;
+    border-bottom: 1px solid var(--bs-border-color);
+}
+
+.quick-action:last-child {
+    border-bottom: none;
+}
+
+.quick-action:hover {
+    background: var(--bs-secondary-bg);
+}
+
+.quick-action span {
+    color: var(--bs-secondary-color);
+    font-size: 0.8rem;
+}
+
+.activity-list {
+    display: flex;
+    flex-direction: column;
+}
+
+.activity-item {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 1rem 1.5rem;
+    border-bottom: 1px solid var(--bs-border-color);
+}
+
+.activity-item:last-child {
+    border-bottom: none;
+}
+
+.activity-item div {
+    display: flex;
+    justify-content: space-between;
+    flex: 1;
+    gap: 1rem;
+}
+
+.activity-item div span {
+    color: var(--bs-secondary-color);
+    font-size: 0.85rem;
+}
+
+.activity-dot {
+    width: 0.7rem;
+    height: 0.7rem;
+    flex-shrink: 0;
+    border-radius: 50%;
+    background: var(--bs-secondary-color);
+}
+
+@media (max-width: 900px) {
+    .welcome-section {
+        align-items: flex-start;
+        flex-direction: column;
+    }
+
+    .summary-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .home-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .health-mini-grid {
+        grid-template-columns: 1fr;
+    }
+}
+
+@media (max-width: 600px) {
+    .home-page {
+        padding: 1rem;
+    }
+
+    .welcome-section {
+        padding: 1.5rem;
+    }
+
+    .activity-item div {
+        flex-direction: column;
+        gap: 0.1rem;
+    }
+}

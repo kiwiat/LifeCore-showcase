@@ -1,0 +1,621 @@
+@page "/statistiche"
+@using System.Globalization
+@using LifeCore.Features.Statistiche.Queries
+@using LifeCore.Features.Statistiche.Services
+@using LifeCoreUI.Services
+@using Microsoft.AspNetCore.Authorization
+@attribute [Authorize(Roles = "Admin")]
+@inject StatisticheApiClient Api
+@inject IJSRuntime JS
+
+<PageTitle>Statistiche</PageTitle>
+
+<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+    <h1 class="mb-0 d-flex align-items-center gap-2">Statistiche <OcchioImporti /></h1>
+
+    <div class="d-flex align-items-center gap-2">
+        <button class="btn btn-outline-secondary btn-sm" title="Mese precedente" disabled="@caricamento" @onclick="() => CambiaMeseAsync(-1)">
+            <span class="bi bi-chevron-left"></span>
+        </button>
+
+        <strong class="text-capitalize" style="min-width: 130px; text-align: center;">
+            @NomeMese(meseSelezionato)
+        </strong>
+
+        <button class="btn btn-outline-secondary btn-sm" title="Mese successivo" disabled="@(caricamento || meseSelezionato >= meseCorrente)" @onclick="() => CambiaMeseAsync(1)">
+            <span class="bi bi-chevron-right"></span>
+        </button>
+
+        <button class="btn btn-outline-primary btn-sm ms-2" disabled="@esportazione" @onclick="EsportaGraficoAsync"
+                title="Scarica un'immagine con tutte le uscite registrate, per categoria e per mese (gli importi sono visibili)">
+            <span class="bi bi-download"></span> Esporta grafico
+        </button>
+    </div>
+</div>
+
+@if (errore is not null)
+{
+    <div class="alert alert-danger">@errore</div>
+}
+
+@if (stat is null)
+{
+    <p>Caricamento...</p>
+}
+else
+{
+    @* 1. Il mese *@
+    <div class="row g-3 mb-3">
+        <div class="col-6 col-lg-3">
+            <div class="card h-100">
+                <div class="card-body">
+                    <div class="text-body-secondary small">Entrate</div>
+                    <div class="fs-4 fw-semibold text-success importo-privato">@Euro(stat.MeseAnalizzato.Entrate)</div>
+                    @Confronto(stat.MeseAnalizzato.Entrate, stat.MesePrecedente.Entrate, stat.MediaTreMesi.Entrate, piuEBene: true)
+                </div>
+            </div>
+        </div>
+
+        <div class="col-6 col-lg-3">
+            <div class="card h-100">
+                <div class="card-body">
+                    <div class="text-body-secondary small">Uscite</div>
+                    <div class="fs-4 fw-semibold text-danger importo-privato">@Euro(stat.MeseAnalizzato.Uscite)</div>
+                    @Confronto(stat.MeseAnalizzato.Uscite, stat.MesePrecedente.Uscite, stat.MediaTreMesi.Uscite, piuEBene: false)
+                </div>
+            </div>
+        </div>
+
+        <div class="col-6 col-lg-3">
+            <div class="card h-100">
+                <div class="card-body">
+                    <div class="text-body-secondary small">Risparmio</div>
+                    <div class="fs-4 fw-semibold importo-privato @(stat.MeseAnalizzato.Risparmio < 0 ? "text-danger" : "text-success")">
+                        @Segno(stat.MeseAnalizzato.Risparmio)@Euro(stat.MeseAnalizzato.Risparmio)
+                    </div>
+                    @Confronto(stat.MeseAnalizzato.Risparmio, stat.MesePrecedente.Risparmio, stat.MediaTreMesi.Risparmio, piuEBene: true)
+
+                    @if (stat.MeseAnalizzato.Investito > 0)
+                    {
+                        <div class="small text-body-secondary importo-privato">di cui @Euro(stat.MeseAnalizzato.Investito) messi nel deposito</div>
+                    }
+                </div>
+            </div>
+        </div>
+
+        <div class="col-6 col-lg-3">
+            <div class="card h-100">
+                <div class="card-body">
+                    <div class="text-body-secondary small">Tasso di risparmio</div>
+                    <div class="fs-4 fw-semibold">
+                        @(stat.MeseAnalizzato.TassoRisparmio is { } tasso ? $"{tasso.ToString("N1", Italiano)}%" : "—")
+                    </div>
+                    <div class="small text-body-secondary">
+                        @if (stat.MeseAnalizzato.TassoRisparmio is null)
+                        {
+                            <span>Nessuna entrata nel mese</span>
+                        }
+                        else
+                        {
+                            <span>delle entrate messo da parte</span>
+                        }
+                    </div>
+                    <div class="small text-body-secondary">
+                        media 3 mesi: @(stat.MediaTreMesi.TassoRisparmio is { } media ? $"{media.ToString("N1", Italiano)}%" : "—")
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    @if (stat.Previsione is { } p)
+    {
+        <div class="card mb-3 border-primary-subtle">
+            <div class="card-body">
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+                    <div>
+                        <div class="text-body-secondary small">Previsione di fine mese</div>
+                        <div class="fs-5">
+                            Dovresti risparmiare circa
+                            <strong class="importo-privato @(p.RisparmioPrevisto < 0 ? "text-danger" : "text-success")">
+                                @Segno(p.RisparmioPrevisto)@Euro(p.RisparmioPrevisto)
+                            </strong>
+                        </div>
+                    </div>
+
+                    <div class="small text-body-secondary text-md-end importo-privato">
+                        <div>+ @Euro(p.EntrateAttese) di entrate ricorrenti attese</div>
+                        <div>− @Euro(p.UsciteRicorrentiAttese) di uscite ricorrenti attese</div>
+                        <div>− @Euro(p.UsciteVariabiliStimate) di spese variabili (@Euro(p.MediaGiornalieraVariabile) al giorno × @p.GiorniRimanenti giorni)</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
+
+    @if (stat.Investimenti.InvestitoTotale > 0 || stat.Investimenti.CapitaleDeposito > 0)
+    {
+        var inv = stat.Investimenti;
+
+        <div class="card mb-3">
+            <div class="card-body">
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-3">
+                    <div>
+                        <div class="text-body-secondary small">
+                            <span class="bi bi-graph-up-arrow"></span> Investimenti
+                        </div>
+                        <div class="small text-body-secondary">
+                            Capitale messo nel deposito ETF: PAC, round-up e saveback. Non sono spese,
+                            e conta il versato, non il valore di mercato.
+                        </div>
+                        @if (inv.InvestitoMese > 0)
+                        {
+                            <div class="small mt-1 importo-privato">
+                                Questo mese: @Euro(inv.VersatoMese) versati · @Euro(inv.RoundUpMese) round-up · @Euro(inv.SavebackMese) saveback
+                            </div>
+                        }
+                    </div>
+
+                    <div class="d-flex gap-4 text-end">
+                        <div>
+                            <div class="small text-body-secondary">Questo mese</div>
+                            <div class="fw-semibold importo-privato">@Euro(inv.InvestitoMese)</div>
+                        </div>
+                        <div>
+                            <div class="small text-body-secondary">Nel @stat.Anno</div>
+                            <div class="fw-semibold importo-privato">@Euro(inv.InvestitoAnno)</div>
+                        </div>
+                        <div>
+                            <div class="small text-body-secondary">Capitale nel deposito</div>
+                            <div class="fs-5 fw-semibold text-success importo-privato">@Euro(inv.CapitaleDeposito)</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
+
+    @* 2. Andamento *@
+    <div class="row g-3 mb-3" @key="chiaveGrafici">
+        <div class="col-lg-6">
+            <div class="card h-100">
+                <div class="card-body grafico-privato">
+                    <h2 class="h6">Entrate e uscite</h2>
+
+                    <ApexChart TItem="AndamentoMeseDto" Options="opzioniEntrateUscite" Height="280">
+                        <ApexPointSeries TItem="AndamentoMeseDto" Items="stat.Andamento" Name="Entrate" Color="@Verde"
+                                         SeriesType="SeriesType.Bar" XValue="m => EtichettaMese(m)" YValue="m => m.Entrate" />
+                        <ApexPointSeries TItem="AndamentoMeseDto" Items="stat.Andamento" Name="Uscite" Color="@Rosso"
+                                         SeriesType="SeriesType.Bar" XValue="m => EtichettaMese(m)" YValue="m => m.Uscite" />
+                    </ApexChart>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-lg-6">
+            <div class="card h-100">
+                <div class="card-body grafico-privato">
+                    <h2 class="h6">Risparmio mese per mese</h2>
+
+                    <ApexChart TItem="AndamentoMeseDto" Options="opzioniRisparmio" Height="280">
+                        <ApexPointSeries TItem="AndamentoMeseDto" Items="stat.Andamento" Name="Risparmio" Color="@Blu"
+                                         SeriesType="SeriesType.Bar" XValue="m => EtichettaMese(m)" YValue="m => m.Risparmio" />
+                        <ApexPointSeries TItem="AndamentoMeseDto" Items="stat.Andamento" Name="Media 3 mesi" Color="@Arancio"
+                                         SeriesType="SeriesType.Line" XValue="m => EtichettaMese(m)" YValue="m => m.MediaMobileRisparmio" />
+                    </ApexChart>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-12">
+            <div class="card">
+                <div class="card-body grafico-privato">
+                    <h2 class="h6">Il tuo patrimonio</h2>
+                    <p class="small text-body-secondary mb-1">
+                        Liquidità e capitale versato nel deposito alla fine di ogni mese, uno sopra l'altro:
+                        se la somma sale, stai risparmiando.
+                    </p>
+
+                    <ApexChart TItem="AndamentoMeseDto" Options="opzioniSaldo" Height="260">
+                        <ApexPointSeries TItem="AndamentoMeseDto" Items="stat.Andamento" Name="Liquidità" Color="@Blu"
+                                         SeriesType="SeriesType.Area" XValue="m => EtichettaMese(m)" YValue="m => m.SaldoFineMese" />
+                        <ApexPointSeries TItem="AndamentoMeseDto" Items="stat.Andamento" Name="Deposito ETF" Color="@Verde"
+                                         SeriesType="SeriesType.Area" XValue="m => EtichettaMese(m)" YValue="m => m.SaldoDepositoFineMese" />
+                    </ApexChart>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    @* 3. Dove vanno i soldi *@
+    <div class="row g-3 mb-3">
+        <div class="col-lg-7">
+            <div class="card h-100">
+                <div class="card-body grafico-privato">
+                    <h2 class="h6">Uscite per categoria</h2>
+
+                    @if (stat.UscitePerCategoria.Count == 0)
+                    {
+                        <p class="text-body-secondary mb-0">Nessuna uscita nel mese.</p>
+                    }
+                    else
+                    {
+                        <div @key="chiaveGrafici">
+                            <ApexChart TItem="CategoriaSpesaDto" Options="opzioniCategorie"
+                                       Height="@(Math.Max(200, 48 * stat.UscitePerCategoria.Count))">
+                                <ApexPointSeries TItem="CategoriaSpesaDto" Items="stat.UscitePerCategoria" Name="Questo mese" Color="@Rosso"
+                                                 SeriesType="SeriesType.Bar" XValue="c => c.Nome" YValue="c => c.Totale" />
+                                <ApexPointSeries TItem="CategoriaSpesaDto" Items="stat.UscitePerCategoria" Name="Media 3 mesi" Color="@Grigio"
+                                                 SeriesType="SeriesType.Bar" XValue="c => c.Nome" YValue="c => c.MediaTreMesi" />
+                            </ApexChart>
+                        </div>
+
+                        @foreach (var c in stat.UscitePerCategoria.Where(c => c.MediaTreMesi > 0 && c.Totale > c.MediaTreMesi * 1.2m))
+                        {
+                            <div class="small">
+                                <span class="bi bi-exclamation-triangle text-warning"></span>
+                                <strong>@c.Nome</strong>: <span class="importo-privato">@Euro(c.Totale)</span>,
+                                +@(((c.Totale - c.MediaTreMesi) / c.MediaTreMesi * 100).ToString("N0", Italiano))% rispetto al solito
+                            </div>
+                        }
+                    }
+                </div>
+            </div>
+        </div>
+
+        <div class="col-lg-5">
+            <div class="card h-100">
+                <div class="card-body">
+                    <h2 class="h6">Le spese più grandi</h2>
+
+                    @if (stat.SpesePiuGrandi.Count == 0)
+                    {
+                        <p class="text-body-secondary mb-0">Nessuna uscita nel mese.</p>
+                    }
+                    else
+                    {
+                        <table class="table table-sm mb-0">
+                            <tbody>
+                            @foreach (var s in stat.SpesePiuGrandi)
+                            {
+                                <tr>
+                                    <td class="text-nowrap text-body-secondary">@s.Data.ToString("dd/MM")</td>
+                                    <td>
+                                        @s.Descrizione
+                                        <div class="small text-body-secondary">@s.Categoria</div>
+                                    </td>
+                                    <td class="text-end text-nowrap fw-semibold text-danger importo-privato">@Euro(s.Importo)</td>
+                                </tr>
+                            }
+                            </tbody>
+                        </table>
+                    }
+                </div>
+            </div>
+        </div>
+    </div>
+
+    @* 4. Fisse e variabili *@
+    <h2 class="h5 mt-4">Impegni fissi</h2>
+    <p class="small text-body-secondary">
+        Calcolati dalle <a href="ricorrenze">ricorrenze</a> attive; quelle annuali contano per un dodicesimo al mese.
+    </p>
+
+    <div class="row g-3 mb-3">
+        <div class="col-md-4">
+            <div class="card h-100">
+                <div class="card-body">
+                    <div class="text-body-secondary small">Ogni mese hai già impegnati</div>
+                    <div class="fs-4 fw-semibold text-danger importo-privato">@Euro(stat.Ricorrenti.UsciteMensili)</div>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-md-4">
+            <div class="card h-100">
+                <div class="card-body">
+                    <div class="text-body-secondary small">Entrate ricorrenti al mese</div>
+                    <div class="fs-4 fw-semibold text-success importo-privato">@Euro(stat.Ricorrenti.EntrateMensili)</div>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-md-4">
+            <div class="card h-100">
+                <div class="card-body">
+                    <div class="text-body-secondary small">Margine libero al mese</div>
+                    <div class="fs-4 fw-semibold importo-privato @(stat.Ricorrenti.MargineMensile < 0 ? "text-danger" : "")">
+                        @Segno(stat.Ricorrenti.MargineMensile)@Euro(stat.Ricorrenti.MargineMensile)
+                    </div>
+                    <div class="small text-body-secondary">quello che resta da gestire, prima delle spese variabili</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="row g-3 mb-3">
+        <div class="col-lg-6">
+            <div class="card h-100">
+                <div class="card-body">
+                    <h2 class="h6">Quanto costano in un anno</h2>
+                    <p class="small text-body-secondary">Uscite ricorrenti senza una fine: abbonamenti, affitto, assicurazioni.</p>
+
+                    @if (stat.Ricorrenti.SenzaFine.Count == 0)
+                    {
+                        <p class="text-body-secondary mb-0">Nessuna.</p>
+                    }
+                    else
+                    {
+                        <table class="table table-sm mb-0">
+                            <tbody>
+                            @foreach (var c in stat.Ricorrenti.SenzaFine)
+                            {
+                                <tr>
+                                    <td>@c.Descrizione</td>
+                                    <td class="text-end text-nowrap importo-privato">@Euro(c.CostoAnnuo) / anno</td>
+                                </tr>
+                            }
+                            </tbody>
+                            <tfoot>
+                            <tr class="fw-semibold">
+                                <td>Totale</td>
+                                <td class="text-end text-nowrap importo-privato">@Euro(stat.Ricorrenti.SenzaFine.Sum(c => c.CostoAnnuo)) / anno</td>
+                            </tr>
+                            </tfoot>
+                        </table>
+                    }
+                </div>
+            </div>
+        </div>
+
+        <div class="col-lg-6">
+            <div class="card h-100">
+                <div class="card-body">
+                    <h2 class="h6">Rate da pagare</h2>
+
+                    @if (stat.Ricorrenti.Rate.Count == 0)
+                    {
+                        <p class="text-body-secondary mb-0">Nessuna rata in corso.</p>
+                    }
+                    else
+                    {
+                        @foreach (var r in stat.Ricorrenti.Rate)
+                        {
+                            var pagate = r.RateTotali - r.RateRimanenti;
+
+                            <div class="mb-3">
+                                <div class="d-flex justify-content-between flex-wrap">
+                                    <strong>@r.Descrizione</strong>
+                                    <span class="fw-semibold importo-privato">@Euro(r.Residuo)</span>
+                                </div>
+
+                                <div class="progress my-1" style="height: 6px;">
+                                    <div class="progress-bar bg-success" style="width: @(100 * pagate / r.RateTotali)%"></div>
+                                </div>
+
+                                <div class="small text-body-secondary">
+                                    @pagate di @r.RateTotali pagate · ne mancano @r.RateRimanenti · ultima il @r.UltimaRata.ToString("dd/MM/yyyy")
+                                </div>
+                            </div>
+                        }
+
+                        <div class="border-top pt-2 d-flex justify-content-between fw-semibold">
+                            <span>Totale residuo</span>
+                            <span class="importo-privato">@Euro(stat.Ricorrenti.Rate.Sum(r => r.Residuo))</span>
+                        </div>
+                    }
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+
+    #region Costanti
+
+    private static readonly CultureInfo Italiano = new("it-IT");
+
+    // Colori di Bootstrap, leggibili sia in tema chiaro sia scuro.
+    private const string Verde = "#198754";
+    private const string Rosso = "#dc3545";
+    private const string Blu = "#0d6efd";
+    private const string Arancio = "#fd7e14";
+    private const string Grigio = "#adb5bd";
+
+    #endregion
+
+    #region Stato della pagina
+
+    private StatisticheDto? stat;
+    private string? errore;
+    private bool caricamento;
+    private bool esportazione;
+
+    private DateOnly meseCorrente;
+    private DateOnly meseSelezionato;
+
+    /// <summary>
+    /// Cambia a ogni caricamento, così i grafici vengono ricreati con i dati del nuovo mese.
+    /// </summary>
+    private int chiaveGrafici;
+
+    // Ogni grafico deve avere la sua istanza di opzioni.
+    private readonly ApexChartOptions<AndamentoMeseDto> opzioniEntrateUscite = CreaOpzioni<AndamentoMeseDto>();
+    private readonly ApexChartOptions<AndamentoMeseDto> opzioniRisparmio = CreaOpzioni<AndamentoMeseDto>();
+    private readonly ApexChartOptions<AndamentoMeseDto> opzioniSaldo = CreaOpzioni<AndamentoMeseDto>(impilato: true);
+    private readonly ApexChartOptions<CategoriaSpesaDto> opzioniCategorie = CreaOpzioni<CategoriaSpesaDto>(orizzontale: true);
+
+    #endregion
+
+    #region Grafici
+
+    /// <summary>
+    /// Opzioni comuni: sfondo trasparente e colori del testo presi dal tema (vedi app.css),
+    /// niente toolbar né etichette sopra le barre.
+    /// </summary>
+    private static ApexChartOptions<T> CreaOpzioni<T>(bool orizzontale = false, bool impilato = false) where T : class
+    {
+        var opzioni = new ApexChartOptions<T>
+        {
+            Chart = new Chart
+            {
+                Background = "transparent",
+                FontFamily = "inherit",
+                Toolbar = new Toolbar { Show = false },
+                Zoom = new Zoom { Enabled = false },
+                Stacked = impilato
+            },
+            DataLabels = new DataLabels { Enabled = false },
+            Legend = new Legend { Position = LegendPosition.Top },
+            PlotOptions = new PlotOptions
+            {
+                Bar = new PlotOptionsBar { Horizontal = orizzontale, BorderRadius = 3 }
+            },
+            Stroke = new Stroke { Width = 2, Curve = Curve.Smooth },
+            Tooltip = new Tooltip { Y = new TooltipY { Formatter = FormatoTooltip } }
+        };
+
+        // Con le barre orizzontali i valori stanno sull'asse X e le categorie sull'asse Y.
+        if (orizzontale)
+            opzioni.Xaxis = new XAxis { Labels = new XAxisLabels { Formatter = FormatoAsse } };
+        else
+            opzioni.Yaxis = [new YAxis { Labels = new YAxisLabels { Formatter = FormatoAsse } }];
+
+        return opzioni;
+    }
+
+    // Funzioni JavaScript eseguite dal browser: FormatYAxisLabel funziona solo in WebAssembly.
+    private const string FormatoAsse =
+        "function (v) { return v == null ? '' : Math.round(v).toLocaleString('it-IT') + ' €'; }";
+
+    private const string FormatoTooltip =
+        "function (v) { return v == null ? '' : v.toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €'; }";
+
+    private static string EtichettaMese(AndamentoMeseDto mese) =>
+        new DateOnly(mese.Anno, mese.Mese, 1).ToString("MMM yy", Italiano);
+
+    #endregion
+
+    #region Formattazione
+
+    private static string Euro(decimal importo) => Math.Abs(importo).ToString("N2", Italiano) + " €";
+
+    private static string Segno(decimal importo) => importo < 0 ? "−" : importo > 0 ? "+" : "";
+
+    private static string NomeMese(DateOnly mese) => mese.ToString("MMMM yyyy", Italiano);
+
+    /// <summary>
+    /// Confronto con il mese precedente e con la media dei tre mesi:
+    /// verde se va nella direzione giusta (più entrate, meno uscite).
+    /// </summary>
+    private RenderFragment Confronto(decimal valore, decimal precedente, decimal media, bool piuEBene) => __builder =>
+    {
+        <div class="small">
+            @RigaConfronto(valore, precedente, "mese scorso", piuEBene)
+        </div>
+        <div class="small">
+            @RigaConfronto(valore, media, "media 3 mesi", piuEBene)
+        </div>
+    };
+
+    private static RenderFragment RigaConfronto(decimal valore, decimal riferimento, string etichetta, bool piuEBene) => __builder =>
+    {
+        if (riferimento == 0)
+        {
+            <span class="text-body-secondary">— @etichetta</span>
+            return;
+        }
+
+        var variazione = (valore - riferimento) / Math.Abs(riferimento) * 100;
+        var bene = piuEBene ? variazione >= 0 : variazione <= 0;
+
+        <span class="@(bene ? "text-success" : "text-danger")">
+            @(variazione >= 0 ? "▲" : "▼") @Math.Abs(variazione).ToString("N0", Italiano)%
+        </span>
+        <span class="text-body-secondary">@etichetta</span>
+    };
+
+    #endregion
+
+    #region Esportazione
+
+    /// <summary>
+    /// Scarica un PNG con tutte le uscite registrate, non solo quelle del mese mostrato.
+    /// </summary>
+    private async Task EsportaGraficoAsync()
+    {
+        errore = null;
+        esportazione = true;
+
+        try
+        {
+            var quadro = await Api.GetQuadroSpeseAsync();
+
+            if (quadro.Numero == 0)
+            {
+                errore = "Non ci sono ancora uscite da esportare.";
+                return;
+            }
+
+            await JS.InvokeVoidAsync(
+                "lifeCoreGrafici.scaricaPng",
+                GraficoSpese.Svg(quadro),
+                $"spese_{quadro.Al:yyyy-MM-dd}.png");
+        }
+        catch (Exception ex) when (ErroriApi.Previsto(ex) || ex is JSException)
+        {
+            errore = $"Esportazione non riuscita: {ex.Message}";
+        }
+        finally
+        {
+            esportazione = false;
+        }
+    }
+
+    #endregion
+
+    #region Caricamento
+
+    protected override async Task OnInitializedAsync()
+    {
+        var oggi = DateOnly.FromDateTime(DateTime.Today);
+        meseCorrente = new DateOnly(oggi.Year, oggi.Month, 1);
+        meseSelezionato = meseCorrente;
+
+        await CaricaAsync();
+    }
+
+    private async Task CambiaMeseAsync(int delta)
+    {
+        var nuovo = meseSelezionato.AddMonths(delta);
+
+        if (nuovo > meseCorrente)
+            return;
+
+        meseSelezionato = nuovo;
+        await CaricaAsync();
+    }
+
+    private async Task CaricaAsync()
+    {
+        errore = null;
+        caricamento = true;
+
+        try
+        {
+            stat = await Api.GetAsync(meseSelezionato.Year, meseSelezionato.Month);
+            chiaveGrafici++;
+        }
+        catch (HttpRequestException ex)
+        {
+            errore = $"Impossibile contattare l'API: {ex.Message}";
+        }
+        finally
+        {
+            caricamento = false;
+        }
+    }
+
+    #endregion
+}

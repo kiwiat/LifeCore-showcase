@@ -1,0 +1,374 @@
+﻿@page "/dashboard"
+@using Microsoft.AspNetCore.Authorization
+
+@using LifeCore.Domain.Entities
+@using LifeCoreUI.Models.Activity
+@using LifeCore.Features.Candidature.Queries
+@using LifeCoreUI.Services
+@using RecentActivityDto = LifeCore.Features.AttivitaRecenti.DTOs.RecentActivityDto
+@using StatisticheDto = LifeCore.Features.Statistiche.Queries.StatisticheDto
+
+@inject FatturaApiClient FatturaApi
+@inject CandidaturaApiClient CandidaturaApi
+@inject ActivityApiClient ActivityApi
+@inject HealthApiClient HealthApi
+@inject StatisticheApiClient StatisticheApi
+@inject MovimentoApiClient MovimentoApi
+@attribute [Authorize(Roles = "Admin")]
+
+<PageTitle>LifeCore</PageTitle>
+
+@if (!CaricamentoCompletato)
+{
+    <p>Caricamento della dashboard...</p>
+}
+else if (ErroreCaricamento is not null)
+{
+    <div class="alert alert-danger">
+        <strong>Errore durante il caricamento della dashboard</strong>
+        <pre style="white-space: pre-wrap;">@ErroreCaricamento</pre>
+    </div>
+}
+else
+{
+    <div class="home-page">
+
+    <section class="welcome-section">
+
+        <div>
+            <span class="welcome-eyebrow">LIFECORE</span>
+
+            <h1>Bentornato! 👋</h1>
+
+            <p>
+                Ecco cosa sta succedendo sulla tua piattaforma.
+            </p>
+        </div>
+
+        <div class="platform-status">
+
+            <span class="status-dot @GetStatusClass(Health?.Status)"></span>
+
+            <div>
+                <strong>@GetPlatformStatusText()</strong>
+
+                <span>
+                    @GetHealthSummary()
+                </span>
+            </div>
+
+        </div>
+
+    </section>
+
+    <section class="summary-grid">
+
+        <a href="/statistiche" class="summary-card text-reset text-decoration-none">
+            <span class="summary-label">Patrimonio <OcchioImporti /></span>
+
+            <strong class="summary-value importo-privato">
+                @(Saldo is null ? "—" : Euro(Saldo.Patrimonio))
+            </strong>
+
+            <span class="summary-description">
+                @if (Saldo is { Liquidita: { } liquidita, Deposito: { } deposito })
+                {
+                    <span class="importo-privato">@Euro(liquidita.Saldo) liquidi · @Euro(deposito.Saldo) nel deposito</span>
+                    <br />
+                }
+                @if (Statistiche is not null)
+                {
+                    <span class="@(Statistiche.MeseAnalizzato.Risparmio < 0 ? "text-danger" : "text-success")">
+                        @(Statistiche.MeseAnalizzato.Risparmio < 0 ? "−" : "+")@Euro(Math.Abs(Statistiche.MeseAnalizzato.Risparmio))
+                    </span>
+                    <span>risparmiati questo mese</span>
+                }
+            </span>
+        </a>
+
+        <a href="/candidature" class="summary-card text-reset text-decoration-none">
+            <span class="summary-label">Candidature</span>
+
+            <strong class="summary-value">
+                @CandidatureInCorso
+            </strong>
+
+            <span class="summary-description">
+                in corso su @NumeroCandidature
+                @if (CandidatureColloqui > 0)
+                {
+                    <span> · @CandidatureColloqui con colloqui</span>
+                }
+            </span>
+        </a>
+
+        <div class="summary-card">
+            <span class="summary-label">Fatture</span>
+
+            <strong class="summary-value">
+                @NumeroFatture
+            </strong>
+
+            <span class="summary-description">
+                @FattureDaPagare fatture da pagare
+            </span>
+        </div>
+
+    </section>
+
+    <section class="home-grid">
+
+        <div class="home-panel">
+
+            <div class="panel-header">
+
+                <div>
+                    <h2>Salute della piattaforma</h2>
+                    <p>Lo stato corrente di LifeCore.</p>
+                </div>
+
+                <a href="/health" class="panel-link">
+                    Vedi dettagli →
+                </a>
+
+            </div>
+
+            <div class="health-mini-grid">
+
+                @foreach (var check in Health?.Checks ?? [])
+                {
+                    <div class="health-mini-card">
+
+                        <span class="status-dot @GetStatusClass(check.Value.Status)">
+                        </span>
+
+                        <div>
+                            <strong>@GetCheckName(check.Key)</strong>
+
+                            <span>
+                                @GetStatusText(check.Value.Status)
+                            </span>
+                        </div>
+
+                    </div>
+                }
+
+            </div>
+
+        </div>
+
+        <div class="home-panel">
+
+            <div class="panel-header">
+
+                <div>
+                    <h2>Azioni veloci</h2>
+                    <p>Azioni comuni.</p>
+                </div>
+
+            </div>
+
+            <div class="quick-actions">
+
+                <a href="/fatture" class="quick-action">
+                    <strong>+ Aggiungi fattura</strong>
+                    <span>Gestisci le fatture</span>
+                </a>
+
+                <a href="/candidature" class="quick-action">
+                    <strong>+ Aggiungi candidatura</strong>
+                    <span>Tieni traccia delle candidature</span>
+                </a>
+
+                <a href="/health" class="quick-action">
+                    <strong>Guarda la salute della piattaforma</strong>
+                    <span>Controlla lo stato di LifeCore</span>
+                </a>
+
+            </div>
+
+        </div>
+
+    </section>
+
+    <section class="home-panel activity-panel">
+
+        <div class="panel-header">
+
+            <div>
+                <h2>Attività recente</h2>
+                <p>Eventi recenti in LifeCore.</p>
+            </div>
+
+            <a href="/logs" class="panel-link">
+                Guarda i logs →
+            </a>
+
+        </div>
+
+        <div class="activity-list">
+
+            @if (AttivitaRecenti.Count == 0)
+            {
+                <div class="activity-item">
+
+                    <span class="activity-dot"></span>
+
+                    <div>
+                        <strong>Nessuna attività recente</strong>
+                        <span>Non ci sono ancora eventi da mostrare.</span>
+                    </div>
+
+                </div>
+            }
+            else
+            {
+                @foreach (var attivita in AttivitaRecenti)
+                {
+                    <div class="activity-item">
+
+                        <span class="status-dot healthy"></span>
+
+                        <div>
+                            <strong>@attivita.Titolo</strong>
+
+                            <span>
+                                @(attivita.Timestamp
+                                    .ToLocalTime()
+                                    .ToString("dd/MM HH:mm"))
+                            </span>
+                        </div>
+
+                    </div>
+                }
+            }
+
+        </div>
+
+    </section>
+
+</div>
+}
+
+@code {
+
+    private int NumeroFatture;
+    private int FattureDaPagare;
+
+    private int NumeroCandidature;
+    private int CandidatureInCorso;
+    private int CandidatureColloqui;
+
+    private List<RecentActivityDto> AttivitaRecenti = [];
+
+    private HealthStatusDto? Health;
+
+    private StatisticheDto? Statistiche;
+    private LifeCoreUI.Models.Movimenti.SaldoDto? Saldo;
+
+    private static string Euro(decimal importo) =>
+        importo.ToString("N2", System.Globalization.CultureInfo.GetCultureInfo("it-IT")) + " €";
+    private string? ErroreCaricamento;
+    private bool CaricamentoCompletato;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var fattureTask = FatturaApi.GetTutteAsync();
+            var candidatureTask = CandidaturaApi.GetTutteAsync();
+            var attivitaTask = ActivityApi.GetRecentAsync(10);
+            var healthTask = HealthApi.GetHealthAsync();
+            var statisticheTask = StatisticheApi.GetAsync();
+            var saldoTask = MovimentoApi.GetSaldoAsync();
+
+            await Task.WhenAll(
+                fattureTask,
+                candidatureTask,
+                attivitaTask,
+                healthTask,
+                statisticheTask,
+                saldoTask);
+
+            var fatture = await fattureTask;
+            var candidature = await candidatureTask;
+
+            NumeroFatture = fatture.Count;
+            FattureDaPagare = fatture.Count(f => !f.Pagata);
+
+            NumeroCandidature = candidature.Count;
+            CandidatureInCorso = candidature.Count(c => !StatiCandidatura.Conclusa(c.Stato));
+            CandidatureColloqui = candidature.Count(c => c.Stato == StatoCandidatura.Colloquio);
+
+            AttivitaRecenti = await attivitaTask;
+            Health = await healthTask;
+            Statistiche = await statisticheTask;
+            Saldo = await saldoTask;
+        }
+        catch (Exception ex)
+        {
+            ErroreCaricamento = ex.ToString();
+        }
+        finally
+        {
+            CaricamentoCompletato = true;
+        }
+    }
+
+    private static string GetStatusClass(string? status)
+    {
+        return status?.ToLowerInvariant() switch
+        {
+            "healthy" => "healthy",
+            "degraded" => "degraded",
+            "unhealthy" => "unhealthy",
+            _ => "unknown"
+        };
+    }
+
+    private static string GetStatusText(string? status)
+    {
+        return status?.ToLowerInvariant() switch
+        {
+            "healthy" => "In salute",
+            "degraded" => "Degradato",
+            "unhealthy" => "Non disponibile",
+            _ => "Stato sconosciuto"
+        };
+    }
+
+    private static string GetPlatformStatusText()
+    {
+        return "Piattaforma in salute";
+    }
+
+    private string GetHealthSummary()
+    {
+        if (Health is null)
+        {
+            return "Stato non disponibile.";
+        }
+
+        var total = Health.Checks.Count;
+
+        var healthy = Health.Checks.Count(
+            check => check.Value.Status.Equals(
+                "Healthy",
+                StringComparison.OrdinalIgnoreCase));
+
+        return $"{healthy} / {total} controlli in salute.";
+    }
+
+    private static string GetCheckName(string key)
+    {
+        return key switch
+        {
+            "database" => "Database",
+            "candidature" => "Candidature",
+            "fatture" => "Fatture",
+            "backgroundJobs" => "Background Jobs",
+            "backup" => "Backup",
+            _ => key
+        };
+    }
+}

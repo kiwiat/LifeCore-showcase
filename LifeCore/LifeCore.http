@@ -1,0 +1,34 @@
+# Richieste di prova per l'API LifeCore (Rider: pulsante ▶ accanto a ogni richiesta).
+# Prima eseguire il login: il token viene salvato e usato dalle richieste successive.
+# Email e password dell'Admin vanno in LifeCore/http-client.private.env.json (escluso da Git):
+#   { "dev": { "AdminEmail": "...", "AdminPassword": "..." } }
+# poi scegliere l'ambiente "dev" in alto nell'editor delle richieste.
+
+@LifeCore_HostAddress = http://localhost:5210
+
+### Stato della piattaforma (senza autenticazione)
+GET {{LifeCore_HostAddress}}/health
+Accept: application/json
+
+### Login
+POST {{LifeCore_HostAddress}}/api/auth/login
+Content-Type: application/json
+
+{
+  "email": "{{AdminEmail}}",
+  "password": "{{AdminPassword}}"
+}
+
+> {% client.global.set("token", response.body.accessToken); %}
+
+### Utente autenticato
+GET {{LifeCore_HostAddress}}/api/auth/me
+Authorization: Bearer {{token}}
+
+### Saldo del conto
+GET {{LifeCore_HostAddress}}/api/movimenti/saldo
+Authorization: Bearer {{token}}
+
+### Statistiche del mese in corso
+GET {{LifeCore_HostAddress}}/api/statistiche
+Authorization: Bearer {{token}}

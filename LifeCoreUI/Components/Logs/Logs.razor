@@ -1,0 +1,394 @@
+@page "/logs"
+@using LifeCoreUI.Models.Logs
+@using LifeCoreUI.Services
+@inject LogApiClient Api
+@using Microsoft.AspNetCore.Authorization
+@attribute [Authorize(Roles = "Admin")]
+<PageTitle>Log applicativi</PageTitle>
+
+<div class="container-fluid">
+
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <h1>Log applicativi</h1>
+    </div>
+
+    @if (errore is not null)
+    {
+        <div class="alert alert-danger">
+            @errore
+        </div>
+    }
+
+    <div class="card mb-4">
+        <div class="card-body">
+            <h5 class="card-title">Filtri</h5>
+
+            <div class="row g-3">
+
+                <div class="col-md-4">
+                    <label class="form-label">Messaggio</label>
+                    <input class="form-control"
+                           type="text"
+                           placeholder="Cerca nel messaggio..."
+                           @bind="messageFiltro" />
+                </div>
+
+                <div class="col-md-2">
+                    <label class="form-label">Livello</label>
+                    <select class="form-select" @bind="levelFiltro">
+                        <option value="">Tutti</option>
+                        <option value="Verbose">Verbose</option>
+                        <option value="Debug">Debug</option>
+                        <option value="Information">Information</option>
+                        <option value="Warning">Warning</option>
+                        <option value="Error">Error</option>
+                        <option value="Fatal">Fatal</option>
+                    </select>
+                </div>
+
+                <div class="col-md-3">
+                    <label class="form-label">Timestamp</label>
+                    <select class="form-select" @bind="timestampOrder">
+                        <option value="desc">Più recenti</option>
+                        <option value="asc">Più vecchi</option>
+                    </select>
+                </div>
+
+                <div class="col-md-3">
+                    <label class="form-label">Durata</label>
+                    <select class="form-select" @bind="durataMsOrder">
+                        <option value="">Nessun ordinamento</option>
+                        <option value="asc">Crescente</option>
+                        <option value="desc">Decrescente</option>
+                    </select>
+                </div>
+
+            </div>
+
+            <div class="mt-3 d-flex gap-2">
+                <button class="btn btn-primary"
+                        @onclick="ApplicaFiltriAsync"
+                        disabled="@caricamento">
+                    Cerca
+                </button>
+
+                <button class="btn btn-secondary"
+                        @onclick="ResetFiltriAsync"
+                        disabled="@caricamento">
+                    Reset
+                </button>
+            </div>
+        </div>
+    </div>
+
+    @if (logs is null)
+    {
+        <p>Caricamento...</p>
+    }
+    else if (logs.Count == 0)
+    {
+        <p>Nessun log trovato.</p>
+    }
+    else
+    {
+        <div class="table-responsive">
+            <table class="table table-hover align-middle">
+                <thead>
+                    <tr>
+                        <th>Timestamp</th>
+                        <th>Livello</th>
+                        <th>Richiesta</th>
+                        <th>Durata</th>
+                        <th>Messaggio</th>
+                        <th></th>
+                    </tr>
+                </thead>
+
+                <tbody>
+                    @foreach (var log in logs)
+                    {
+                        <tr>
+                            <td>
+                                @log.TimeStamp.ToString("dd/MM/yyyy HH:mm:ss")
+                            </td>
+
+                            <td>
+                                <span class="@GetLevelClass(log.Level)">
+                                    @log.Level
+                                </span>
+                            </td>
+
+                            <td>
+                                @log.Richiesta
+                            </td>
+
+                            <td>
+                                @(log.DurataMs.HasValue
+                                    ? $"{log.DurataMs.Value} ms"
+                                    : "-")
+                            </td>
+
+                            <td>
+                                @TroncaMessaggio(log.Message)
+                            </td>
+
+                            <td class="text-end">
+                                <button class="btn btn-sm btn-outline-primary"
+                                        @onclick="() => MostraDettagli(log)">
+                                    Dettagli
+                                </button>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+
+</div>
+
+@if (logSelezionato is not null)
+{
+    <div class="modal fade show d-block"
+         tabindex="-1"
+         style="background-color: rgba(0,0,0,0.5);"
+         @onclick="ChiudiDettagli">
+
+        <div class="modal-dialog modal-xl modal-dialog-scrollable"
+             @onclick:stopPropagation="true">
+
+            <div class="modal-content">
+
+                <div class="modal-header">
+                    <h5 class="modal-title">Dettaglio log</h5>
+
+                    <button type="button"
+                            class="btn-close"
+                            aria-label="Chiudi"
+                            @onclick="ChiudiDettagli">
+                    </button>
+                </div>
+
+                <div class="modal-body">
+
+                    <div class="row mb-3">
+
+                        <div class="col-md-6">
+                            <strong>Timestamp</strong>
+                            <div>
+                                @logSelezionato.TimeStamp.ToString("dd/MM/yyyy HH:mm:ss")
+                            </div>
+                        </div>
+
+                        <div class="col-md-3">
+                            <strong>Livello</strong>
+                            <div>
+                                <span class="@GetLevelClass(logSelezionato.Level)">
+                                    @logSelezionato.Level
+                                </span>
+                            </div>
+                        </div>
+
+                        <div class="col-md-3">
+                            <strong>Durata</strong>
+                            <div>
+                                @(logSelezionato.DurataMs.HasValue
+                                    ? $"{logSelezionato.DurataMs.Value} ms"
+                                    : "-")
+                            </div>
+                        </div>
+
+                    </div>
+
+                    <div class="mb-3">
+                        <strong>Richiesta</strong>
+                        <div>
+                            @logSelezionato.Richiesta
+                        </div>
+                    </div>
+
+                    <div class="mb-3">
+                        <strong>Messaggio</strong>
+                        <div class="border rounded p-2 bg-body-tertiary">
+                            @logSelezionato.Message
+                        </div>
+                    </div>
+
+                    <div class="mb-3">
+                        <strong>Message Template</strong>
+                        <div class="border rounded p-2 bg-body-tertiary">
+                            @logSelezionato.MessageTemplate
+                        </div>
+                    </div>
+
+                    @if (!string.IsNullOrWhiteSpace(logSelezionato.Exception))
+                    {
+                        <div class="mb-3">
+                            <strong>Exception</strong>
+                            <pre class="border rounded p-2 bg-body-tertiary text-danger"
+                                 style="white-space: pre-wrap; overflow-wrap: anywhere;">@logSelezionato.Exception</pre>
+                        </div>
+                    }
+
+                    @if (!string.IsNullOrWhiteSpace(logSelezionato.LogEvent))
+                    {
+                        <div class="mb-3">
+                            <strong>Log Event</strong>
+                            <pre class="border rounded p-2 bg-body-tertiary"
+                                 style="white-space: pre-wrap; overflow-wrap: anywhere;">@logSelezionato.LogEvent</pre>
+                        </div>
+                    }
+
+                </div>
+
+                <div class="modal-footer">
+                    <button type="button"
+                            class="btn btn-secondary"
+                            @onclick="ChiudiDettagli">
+                        Chiudi
+                    </button>
+                </div>
+
+            </div>
+
+        </div>
+
+    </div>
+}
+
+@code {
+
+    #region Stato
+
+    private List<LogDto>? logs;
+
+    private string? errore;
+
+    private string? messageFiltro;
+
+    private string? levelFiltro;
+
+    private string timestampOrder = "desc";
+
+    private string? durataMsOrder;
+
+    private LogDto? logSelezionato;
+
+    private bool caricamento;
+
+    #endregion
+
+    #region Lifecycle
+
+    /// <summary>
+    /// Inizializza la pagina caricando i log applicativi.
+    /// </summary>
+    protected override async Task OnInitializedAsync()
+    {
+        await CaricaAsync();
+    }
+
+    #endregion
+
+    #region Metodi
+
+    /// <summary>
+    /// Carica i log applicativi applicando i filtri e gli ordinamenti impostati.
+    /// </summary>
+    private async Task CaricaAsync()
+    {
+        try
+        {
+            caricamento = true;
+            errore = null;
+
+            logs = await Api.GetAsync(
+                messageFiltro,
+                levelFiltro,
+                timestampOrder,
+                durataMsOrder);
+        }
+        catch (Exception ex)
+        {
+            errore = $"Errore durante il caricamento dei log: {ex.Message}";
+        }
+        finally
+        {
+            caricamento = false;
+        }
+    }
+
+    /// <summary>
+    /// Applica i filtri selezionati e ricarica i log.
+    /// </summary>
+    private async Task ApplicaFiltriAsync()
+    {
+        await CaricaAsync();
+    }
+
+    /// <summary>
+    /// Reimposta i filtri ai valori predefiniti e ricarica i log.
+    /// </summary>
+    private async Task ResetFiltriAsync()
+    {
+        messageFiltro = null;
+        levelFiltro = null;
+        timestampOrder = "desc";
+        durataMsOrder = null;
+
+        await CaricaAsync();
+    }
+
+    /// <summary>
+    /// Mostra il dettaglio del log selezionato.
+    /// </summary>
+    /// <param name="log">Log da visualizzare.</param>
+    private void MostraDettagli(LogDto log)
+    {
+        logSelezionato = log;
+    }
+
+    /// <summary>
+    /// Chiude il dettaglio del log attualmente selezionato.
+    /// </summary>
+    private void ChiudiDettagli()
+    {
+        logSelezionato = null;
+    }
+
+    /// <summary>
+    /// Restituisce una versione abbreviata del messaggio.
+    /// </summary>
+    /// <param name="message">Messaggio originale.</param>
+    /// <returns>Messaggio abbreviato.</returns>
+    private static string TroncaMessaggio(string? message)
+    {
+        if (string.IsNullOrEmpty(message))
+            return "-";
+
+        const int lunghezzaMassima = 100;
+
+        return message.Length <= lunghezzaMassima
+            ? message
+            : $"{message[..lunghezzaMassima]}...";
+    }
+
+    /// <summary>
+    /// Restituisce la classe Bootstrap associata al livello del log.
+    /// </summary>
+    /// <param name="level">Livello del log.</param>
+    /// <returns>Classe CSS Bootstrap.</returns>
+    private static string GetLevelClass(string? level)
+    {
+        return level switch
+        {
+            "Error" or "Fatal" => "badge bg-danger",
+            "Warning" => "badge bg-warning text-dark",
+            "Information" => "badge bg-info text-dark",
+            "Debug" or "Verbose" => "badge bg-secondary",
+            _ => "badge bg-secondary"
+        };
+    }
+
+    #endregion
+}

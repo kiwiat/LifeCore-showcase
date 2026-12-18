@@ -1,0 +1,616 @@
+@page "/background-jobs"
+@rendermode InteractiveServer
+
+@using LifeCoreUI.Models.BackgroundJobs
+@using LifeCoreUI.Services
+@using LifeCore.BackgroundJobs.DTOs
+
+@inject BackgroundJobApiClient Api
+@using Microsoft.AspNetCore.Authorization
+@attribute [Authorize(Roles = "Admin")]
+
+<PageTitle>Background Jobs</PageTitle>
+
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <h1 class="mb-0">Background Jobs</h1>
+
+    <button class="btn btn-primary"
+            @onclick="CaricaAsync"
+            disabled="@caricamento">
+        Aggiorna
+    </button>
+</div>
+
+@if (messaggio is not null)
+{
+    <div class="alert alert-success">
+        @messaggio
+    </div>
+}
+
+@if (errore is not null)
+{
+    <div class="alert alert-danger">
+        @errore
+    </div>
+}
+
+@if (jobs is null)
+{
+    <p>Caricamento...</p>
+}
+else if (jobs.Count == 0)
+{
+    <p>Nessun background job registrato.</p>
+}
+else
+{
+    <div class="table-responsive">
+        <table class="table align-middle">
+            <thead>
+            <tr>
+                <th>Job</th>
+                <th>Stato</th>
+                <th>Automatico</th>
+                <th>Ultima esecuzione</th>
+                <th>Durata</th>
+                <th>Risultato</th>
+                <th class="text-end">Azioni</th>
+            </tr>
+            </thead>
+
+            <tbody>
+            @foreach (var job in jobs)
+            {
+                <tr>
+                    <td>
+                        <strong>@job.Name</strong>
+
+                        <div class="text-muted small">
+                            @job.Description
+                        </div>
+
+                        <div class="text-muted small mt-1">
+                            Intervallo: @FormatInterval(job.Interval)
+                        </div>
+                    </td>
+
+                    <td>
+                        @if (job.IsRunning)
+                        {
+                            <span class="badge bg-primary">
+                                In esecuzione
+                            </span>
+                        }
+                        else
+                        {
+                            <span class="badge bg-secondary">
+                                Idle
+                            </span>
+                        }
+                    </td>
+
+                    <td>
+                        @if (job.IsEnabled)
+                        {
+                            <span class="badge bg-success">
+                                Attivo
+                            </span>
+                        }
+                        else
+                        {
+                            <span class="badge bg-secondary">
+                                Disattivo
+                            </span>
+                        }
+                    </td>
+
+                    <td>
+                        @(job.LastCompletedAt?
+                            .ToLocalTime()
+                            .ToString("dd/MM/yyyy HH:mm:ss") ?? "-")
+                    </td>
+
+                    <td>
+                        @(job.LastDurationMs.HasValue
+                            ? $"{job.LastDurationMs} ms"
+                            : "-")
+                    </td>
+
+                    <td>
+                        @switch (job.LastSuccess)
+                        {
+                            case true:
+                                <span class="badge bg-success">
+                                    Successo
+                                </span>
+                                break;
+
+                            case false:
+                                <span class="badge bg-danger">
+                                    Fallita
+                                </span>
+                                break;
+
+                            default:
+                                <span class="text-muted">
+                                    -
+                                </span>
+                                break;
+                        }
+                    </td>
+
+                    <td class="text-end">
+                        <button class="btn btn-success btn-sm"
+                                @onclick="() => RunAsync(job.Id)"
+                                disabled="@(job.IsRunning || operazioneInCorso)">
+                            @(operazioneInCorso && job.IsRunning
+                                ? "In esecuzione..."
+                                : "Run Now")
+                        </button>
+
+                        @if (job.IsEnabled)
+                        {
+                            <button class="btn btn-warning btn-sm ms-1"
+                                    @onclick="() => StopAsync(job.Id)"
+                                    disabled="@operazioneInCorso">
+                                Stop
+                            </button>
+                        }
+                        else
+                        {
+                            <button class="btn btn-primary btn-sm ms-1"
+                                    @onclick="() => StartAsync(job.Id)"
+                                    disabled="@operazioneInCorso">
+                                Start
+                            </button>
+                        }
+
+                        <button class="btn btn-secondary btn-sm ms-1"
+                                @onclick="() => MostraStoricoAsync(job.Id)"
+                                disabled="@operazioneInCorso">
+                            Storico
+                        </button>
+                    </td>
+                </tr>
+            }
+            </tbody>
+        </table>
+    </div>
+}
+
+@if (metriche is not null)
+{
+    <div class="row g-3 mb-4">
+        <div class="col-md-3">
+            <div class="card h-100">
+                <div class="card-body">
+                    <h6 class="card-subtitle mb-2 text-muted">
+                        Esecuzioni
+                    </h6>
+                    <h3 class="card-title">
+                        @metriche.TotalExecutions
+                    </h3>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-md-3">
+            <div class="card h-100">
+                <div class="card-body">
+                    <h6 class="card-subtitle mb-2 text-muted">
+                        Success rate
+                    </h6>
+                    <h3 class="card-title">
+                        @metriche.SuccessRate.ToString("F2")%
+                    </h3>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-md-3">
+            <div class="card h-100">
+                <div class="card-body">
+                    <h6 class="card-subtitle mb-2 text-muted">
+                        Durata media
+                    </h6>
+                    <h3 class="card-title">
+                        @(metriche.AverageDurationMs?.ToString("F2") ?? "-") ms
+                    </h3>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-md-3">
+            <div class="card h-100">
+                <div class="card-body">
+                    <h6 class="card-subtitle mb-2 text-muted">
+                        Fallimenti
+                    </h6>
+                    <h3 class="card-title">
+                        @metriche.FailedExecutions
+                    </h3>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@if (metriche is not null)
+{
+    <div class="row g-3 mb-4">
+        <div class="col-md-4">
+            <div class="card h-100">
+                <div class="card-body">
+                    <h6 class="card-subtitle mb-2 text-muted">
+                        Durata minima
+                    </h6>
+                    <h3 class="card-title">
+                        @(metriche.MinDurationMs?.ToString() ?? "-") ms
+                    </h3>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-md-4">
+            <div class="card h-100">
+                <div class="card-body">
+                    <h6 class="card-subtitle mb-2 text-muted">
+                        Durata massima
+                    </h6>
+                    <h3 class="card-title">
+                        @(metriche.MaxDurationMs?.ToString() ?? "-") ms
+                    </h3>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-md-4">
+            <div class="card h-100">
+                <div class="card-body">
+                    <h6 class="card-subtitle mb-2 text-muted">
+                        Ultima esecuzione
+                    </h6>
+                    <h3 class="card-title">
+                        @(
+                        metriche.LastExecutionAt?
+                            .ToLocalTime()
+                            .ToString("dd/MM/yyyy HH:mm:ss")
+                        ?? "-"
+                        )
+                    </h3>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+@if (storicoJobId is not null)
+{
+    <div class="card mt-4">
+        <div class="card-header d-flex justify-content-between align-items-center">
+            <div>
+                <strong>Storico esecuzioni</strong>
+
+                @if (storicoJob is not null)
+                {
+                    <span class="text-muted ms-2">
+                        @storicoJob.Name
+                    </span>
+                }
+            </div>
+
+            <button class="btn btn-sm btn-outline-secondary"
+                    @onclick="ChiudiStorico">
+                Chiudi
+            </button>
+        </div>
+
+        <div class="card-body">
+            @if (caricamentoStorico)
+            {
+                <p>Caricamento storico...</p>
+            }
+            else if (storico is null)
+            {
+                <p class="text-muted mb-0">
+                    Nessun dato disponibile.
+                </p>
+            }
+            else if (storico.Count == 0)
+            {
+                <p class="text-muted mb-0">
+                    Nessuna esecuzione registrata per questo job.
+                </p>
+            }
+            else
+            {
+                <div class="table-responsive">
+                    <table class="table table-sm align-middle mb-0">
+                        <thead>
+                        <tr>
+                            <th>Avvio</th>
+                            <th>Completamento</th>
+                            <th>Tipo</th>
+                            <th>Durata</th>
+                            <th>Risultato</th>
+                            <th>Errore</th>
+                        </tr>
+                        </thead>
+
+                        <tbody>
+                        @foreach (var execution in storico)
+                        {
+                            <tr>
+                                <td>
+                                    @(execution.StartedAt
+                                        .ToLocalTime()
+                                        .ToString("dd/MM/yyyy HH:mm:ss"))
+                                </td>
+
+                                <td>
+                                    @(execution.CompletedAt?
+                                        .ToLocalTime()
+                                        .ToString("dd/MM/yyyy HH:mm:ss") ?? "-")
+                                </td>
+
+                                <td>
+                                    @if (execution.Manual)
+                                    {
+                                        <span class="badge bg-info text-dark">
+                                            Manuale
+                                        </span>
+                                    }
+                                    else
+                                    {
+                                        <span class="badge bg-secondary">
+                                            Automatica
+                                        </span>
+                                    }
+                                </td>
+
+                                <td>
+                                    @(execution.DurationMs.HasValue
+                                        ? $"{execution.DurationMs} ms"
+                                        : "-")
+                                </td>
+
+                                <td>
+                                    @switch (execution.Success)
+                                    {
+                                        case true:
+                                            <span class="badge bg-success">
+                                                Successo
+                                            </span>
+                                            break;
+
+                                        case false:
+                                            <span class="badge bg-danger">
+                                                Fallita
+                                            </span>
+                                            break;
+
+                                        default:
+                                            <span class="text-muted">
+                                                In corso
+                                            </span>
+                                            break;
+                                    }
+                                </td>
+
+                                <td>
+                                    @if (string.IsNullOrWhiteSpace(execution.Error))
+                                    {
+                                        <span class="text-muted">-</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="text-danger">
+                                            @execution.Error
+                                        </span>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </div>
+    </div>
+}
+
+@code {
+
+    #region Stato della pagina
+    private BackgroundJobMetricsDto? metriche;
+    
+    private List<BackgroundJobStateDto>? jobs;
+
+    private List<BackgroundJobExecutionDto>? storico;
+
+    private string? storicoJobId;
+
+    private string? errore;
+
+    private string? messaggio;
+
+    private bool caricamento;
+
+    private bool caricamentoStorico;
+
+    private bool operazioneInCorso;
+
+    #endregion
+
+    #region Lifecycle
+
+    protected override async Task OnInitializedAsync()
+    {
+        await CaricaAsync();
+    }
+
+    #endregion
+
+    #region Caricamento
+
+    private async Task CaricaAsync()
+    {
+        if (caricamento)
+        {
+            return;
+        }
+
+        caricamento = true;
+        errore = null;
+
+        try
+        {
+            jobs = await Api.GetAllAsync();
+        }
+        catch (HttpRequestException ex)
+        {
+            errore = $"Impossibile contattare l'API: {ex.Message}";
+            jobs = [];
+        }
+        finally
+        {
+            caricamento = false;
+        }
+    }
+
+    private async Task MostraStoricoAsync(string jobId)
+    {
+        caricamentoStorico = true;
+        errore = null;
+        storicoJobId = jobId;
+
+        try
+        {
+            storico = await Api.GetExecutionsAsync(jobId);
+            metriche = await Api.GetMetricsAsync(jobId);
+        }
+        catch (Exception ex)
+        {
+            errore = ex.Message;
+            storico = [];
+            metriche = null;
+        }
+        finally
+        {
+            caricamentoStorico = false;
+        }
+    }
+
+    private void ChiudiStorico()
+    {
+        storicoJobId = null;
+        storico = null;
+        metriche = null;
+    }
+
+    #endregion
+
+    #region Operazioni
+
+    private async Task StartAsync(string jobId)
+    {
+        await EseguiOperazioneAsync(
+            () => Api.StartAsync(jobId),
+            $"Background job '{jobId}' avviato correttamente.");
+    }
+
+    private async Task StopAsync(string jobId)
+    {
+        await EseguiOperazioneAsync(
+            () => Api.StopAsync(jobId),
+            $"Background job '{jobId}' arrestato correttamente.");
+    }
+
+    private async Task RunAsync(string jobId)
+    {
+        errore = null;
+        messaggio = null;
+        operazioneInCorso = true;
+
+        try
+        {
+            await Api.RunAsync(jobId);
+
+            await CaricaAsync();
+
+            messaggio =
+                $"Background job '{jobId}' eseguito correttamente.";
+
+            if (storicoJobId == jobId)
+            {
+                storico = await Api.GetExecutionsAsync(jobId);
+            }
+        }
+        catch (InvalidOperationException ex)
+        {
+            errore = ex.Message;
+        }
+        catch (HttpRequestException ex)
+        {
+            errore = $"Esecuzione non riuscita: {ex.Message}";
+        }
+        finally
+        {
+            operazioneInCorso = false;
+        }
+    }
+
+    private async Task EseguiOperazioneAsync(
+        Func<Task> operazione,
+        string messaggioSuccesso)
+    {
+        errore = null;
+        messaggio = null;
+        operazioneInCorso = true;
+
+        try
+        {
+            await operazione();
+
+            await CaricaAsync();
+
+            messaggio = messaggioSuccesso;
+        }
+        catch (HttpRequestException ex)
+        {
+            errore = ex.Message;
+        }
+        finally
+        {
+            operazioneInCorso = false;
+        }
+    }
+
+    #endregion
+
+    #region Formattazione
+
+    private static string FormatInterval(TimeSpan interval)
+    {
+        if (interval.TotalHours >= 1)
+        {
+            return $"{interval.TotalHours:0.#} ore";
+        }
+
+        if (interval.TotalMinutes >= 1)
+        {
+            return $"{interval.TotalMinutes:0.#} minuti";
+        }
+
+        return $"{interval.TotalSeconds:0.#} secondi";
+    }
+
+    #endregion
+
+    #region Proprietà calcolate
+
+    private BackgroundJobStateDto? storicoJob =>
+        jobs?.FirstOrDefault(j => j.Id == storicoJobId);
+
+    #endregion
+}

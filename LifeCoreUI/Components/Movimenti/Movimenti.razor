@@ -1,0 +1,1357 @@
+@page "/movimenti"
+@using LifeCore.Features.Movimenti.Enums
+@using LifeCoreUI.Models.Movimenti
+@using LifeCoreUI.Services
+@using Microsoft.AspNetCore.Authorization
+@attribute [Authorize(Roles = "Admin")]
+@inject MovimentoApiClient Api
+
+<PageTitle>Movimenti</PageTitle>
+
+<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+    <h1 class="mb-0 d-flex align-items-center gap-2">Movimenti <OcchioImporti /></h1>
+
+    <div class="d-flex gap-2">
+        <button class="btn btn-success" @onclick="() => ApriNuovo(TipoMovimento.Entrata)">
+            <span class="bi bi-plus-lg"></span> Entrata
+        </button>
+
+        <button class="btn btn-danger" @onclick="() => ApriNuovo(TipoMovimento.Uscita)">
+            <span class="bi bi-dash-lg"></span> Uscita
+        </button>
+
+        <button class="btn btn-outline-primary" @onclick="() => ApriNuovo(TipoMovimento.Trasferimento)">
+            <span class="bi bi-arrow-left-right"></span> Trasferimento
+        </button>
+    </div>
+</div>
+
+@if (errore is not null)
+{
+    <div class="alert alert-danger">@errore</div>
+}
+
+@* Proposte delle ricorrenze da confermare *@
+@if (daConfermare.Count > 0)
+{
+    <div class="card border-warning mb-3">
+        <div class="card-header bg-warning-subtle">
+            <span class="bi bi-hourglass-split"></span>
+            <strong>Da confermare (@daConfermare.Count)</strong>
+            <span class="small text-body-secondary ms-2">Correggi l'importo se serve, poi conferma o salta.</span>
+        </div>
+
+        <ul class="list-group list-group-flush">
+            @foreach (var p in daConfermare)
+            {
+                <li class="list-group-item d-flex flex-wrap align-items-center gap-2">
+                    <span class="text-nowrap">@p.Data.ToString("dd/MM/yyyy")</span>
+
+                    <span class="flex-grow-1">
+                        @p.Descrizione
+                        <span class="small text-body-secondary">· @p.Categoria</span>
+                    </span>
+
+                    <div class="input-group input-group-sm" style="width: 150px;">
+                        <span class="input-group-text @ClasseTipo(p.Tipo)">
+                            @SegnoTipo(p.Tipo)
+                        </span>
+                        <InputImporto class="form-control importo-privato"
+                                      Value="importiProposti[p.Id]"
+                                      ValueChanged="(decimal importo) => importiProposti[p.Id] = importo" />
+                        <span class="input-group-text">€</span>
+                    </div>
+
+                    @if (p.ApplicaRoundUp && p.Tipo == TipoMovimento.Uscita)
+                    {
+                        <span class="small text-body-secondary importo-privato" title="Round-up investito">↑@Euro(LifeCore.Features.Movimenti.RoundUp.Calcola(importiProposti[p.Id]))</span>
+                    }
+
+                    @if (p.ApplicaSaveback && p.Tipo == TipoMovimento.Uscita)
+                    {
+                        <span class="small text-success importo-privato" title="Saveback nel deposito">+@Euro(LifeCore.Features.Movimenti.Saveback.Calcola(importiProposti[p.Id]))</span>
+                    }
+
+                    <button class="btn btn-success btn-sm" disabled="@propostaInCorso" @onclick="() => ConfermaPropostaAsync(p)">
+                        <span class="bi bi-check-lg"></span> Conferma
+                    </button>
+
+                    <button class="btn btn-outline-secondary btn-sm" disabled="@propostaInCorso" @onclick="() => SaltaPropostaAsync(p)">
+                        Salta
+                    </button>
+                </li>
+            }
+        </ul>
+    </div>
+}
+
+@* Saldi dei conti *@
+@if (saldo is not null)
+{
+    <div class="row g-3 mb-3">
+        @foreach (var conto in saldo.Conti)
+        {
+            var deposito = conto.Tipo == TipoConto.Investimento;
+
+            <div class="col-md-4">
+                <div class="card h-100">
+                    <div class="card-body">
+                        <div class="d-flex justify-content-between align-items-start">
+                            <div class="text-body-secondary small">
+                                <span class="bi @(deposito ? "bi-graph-up-arrow" : "bi-wallet2")"></span>
+                                @conto.Nome
+                            </div>
+
+                            <div class="d-flex gap-2">
+                                @if (deposito)
+                                {
+                                    <button class="btn btn-sm btn-link p-0"
+                                            title="Aggiungi al capitale versato (round-up e saveback investiti dalla banca)"
+                                            @onclick="() => ApriAggiuntaVersato(conto)">
+                                        <span class="bi bi-plus-lg"></span>
+                                    </button>
+                                }
+
+                                <button class="btn btn-sm btn-link p-0"
+                                        title="Imposta il saldo iniziale"
+                                        @onclick="() => ApriSaldoIniziale(conto)">
+                                    <span class="bi bi-pencil"></span>
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="fs-3 fw-semibold importo-privato @ClasseImporto(conto.Saldo)">
+                            @Euro(conto.Saldo)
+                        </div>
+
+                        <div class="text-body-secondary small importo-privato">
+                            @(deposito ? "Capitale versato, non il valore di mercato." : "Saldo disponibile.")
+                            Saldo iniziale @Euro(conto.SaldoIniziale)@(conto.DataSaldoIniziale is { } data ? $" al {data:dd/MM/yyyy}" : "")
+                        </div>
+
+                        @if (deposito && conto.TrasferitoIn + conto.RoundUpIn + conto.SavebackIn > 0)
+                        {
+                            <div class="small text-body-secondary mt-1 importo-privato">
+                                @(conto.DataSaldoIniziale is { } dal ? $"Dopo il {dal:dd/MM}:" : "Versati:")
+                                @Euro(conto.TrasferitoIn - conto.TrasferitoOut) trasferiti
+                                · @Euro(conto.RoundUpIn) round-up
+                                · @Euro(conto.SavebackIn) saveback
+                            </div>
+                        }
+
+                        @if (deposito)
+                        {
+                            <div class="d-flex justify-content-between align-items-center mt-2 pt-2 border-top">
+                                <div>
+                                    <span class="small text-body-secondary me-1">Profitto</span>
+                                    @if (conto.Profitto is { } guadagno)
+                                    {
+                                        <span class="fw-semibold importo-privato @(guadagno < 0 ? "text-danger" : "text-success")">
+                                            @(guadagno >= 0 ? "+" : "−")@Euro(Math.Abs(guadagno))
+                                            @if (conto.Saldo > 0)
+                                            {
+                                                <span class="small fw-normal">(@(guadagno >= 0 ? "+" : "−")@((Math.Abs(guadagno) / conto.Saldo * 100).ToString("N1", Italiano))%)</span>
+                                            }
+                                        </span>
+                                        <div class="small text-body-secondary importo-privato @((DateTime.Today - conto.DataProfitto!.Value.ToDateTime(TimeOnly.MinValue)).TotalDays > 30 ? "text-warning" : "")">
+                                            Valore @Euro(conto.Valore) · aggiornato il @conto.DataProfitto.Value.ToString("dd/MM/yyyy")
+                                        </div>
+                                    }
+                                    else
+                                    {
+                                        <span class="small text-body-secondary">non inserito</span>
+                                    }
+                                </div>
+
+                                <button class="btn btn-sm btn-outline-secondary" title="Aggiorna il profitto" @onclick="() => ApriProfitto(conto)">
+                                    <span class="bi bi-graph-up"></span>
+                                </button>
+                            </div>
+                        }
+
+                        @if (!deposito && conto.RoundUpOut > 0)
+                        {
+                            <div class="small text-body-secondary mt-1 importo-privato" title="Arrotondamenti dei pagamenti con carta: escono da qui e vanno nel deposito">
+                                <span class="bi bi-arrow-up-circle"></span>
+                                @Euro(conto.RoundUpOut) andati nel deposito con il round-up
+                            </div>
+                        }
+                    </div>
+                </div>
+            </div>
+        }
+
+        <div class="col-md-4">
+            <div class="card h-100">
+                <div class="card-body">
+                    <div class="text-body-secondary small">
+                        <span class="bi bi-bank"></span> Patrimonio <OcchioImporti />
+                    </div>
+                    <div class="fs-3 fw-semibold importo-privato @ClasseImporto(saldo.Patrimonio)">@Euro(saldo.Patrimonio)</div>
+                    <div class="text-body-secondary small importo-privato">
+                        Liquidità + valore del deposito.
+                        @if (saldo.Patrimonio != saldo.PatrimonioVersato)
+                        {
+                            var mercato = saldo.Patrimonio - saldo.PatrimonioVersato;
+                            <span>Di cui <span class="@(mercato < 0 ? "text-danger" : "text-success")">@(mercato >= 0 ? "+" : "−")@Euro(Math.Abs(mercato))</span> di profitto.</span>
+                        }
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@* Filtri *@
+<div class="card mb-3">
+    <div class="card-body">
+        <div class="row g-3">
+
+            <div class="col-md-2">
+                <label class="form-label">Tipo</label>
+                <select class="form-select" @bind="filtroTipoValue">
+                    <option value="">Tutti</option>
+                    <option value="@TipoMovimento.Entrata">Entrate</option>
+                    <option value="@TipoMovimento.Uscita">Uscite</option>
+                    <option value="@TipoMovimento.Trasferimento">Trasferimenti</option>
+                </select>
+            </div>
+
+            <div class="col-md-2">
+                <label class="form-label">Conto</label>
+                <select class="form-select" @bind="filtroContoValue">
+                    <option value="">Tutti</option>
+
+                    @foreach (var c in Conti)
+                    {
+                        <option value="@c.Id">@c.Nome</option>
+                    }
+                </select>
+            </div>
+
+            <div class="col-md-2">
+                <label class="form-label">Categoria</label>
+                <select class="form-select" @bind="filtroCategoriaValue">
+                    <option value="">Tutte</option>
+
+                    @foreach (var c in CategorieFiltrabili)
+                    {
+                        <option value="@c.Id">@NomeCategoria(c)</option>
+                    }
+                </select>
+            </div>
+
+            <div class="col-md-2">
+                <label class="form-label">Dal</label>
+                <InputDate class="form-control" @bind-Value="filtroDal" />
+            </div>
+
+            <div class="col-md-2">
+                <label class="form-label">Al</label>
+                <InputDate class="form-control" @bind-Value="filtroAl" />
+            </div>
+
+            <div class="col-md-2">
+                <label class="form-label">Cerca</label>
+                <InputText class="form-control"
+                           placeholder="Descrizione o note"
+                           @bind-Value="filtroTesto" />
+            </div>
+
+            <div class="col-12 d-flex justify-content-between flex-wrap gap-2">
+                <div class="d-flex gap-2">
+                    <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="QuestoMeseAsync">
+                        Questo mese
+                    </button>
+
+                    <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="MeseScorsoAsync">
+                        Mese scorso
+                    </button>
+                </div>
+
+                <div class="d-flex gap-2">
+                    <button type="button" class="btn btn-secondary" @onclick="ResetFiltriAsync">
+                        Reset
+                    </button>
+
+                    <button type="button" class="btn btn-primary" @onclick="ApplicaFiltriAsync">
+                        Applica filtri
+                    </button>
+                </div>
+            </div>
+
+        </div>
+    </div>
+</div>
+
+@* Elenco *@
+@if (pagina is null)
+{
+    <p>Caricamento...</p>
+}
+else
+{
+    <div class="d-flex flex-wrap gap-3 mb-2 small">
+        <span><strong>@pagina.TotaleElementi</strong> movimenti</span>
+        <span>Entrate <strong class="text-success importo-privato">@Euro(pagina.TotaleEntrate)</strong></span>
+        <span>Uscite <strong class="text-danger importo-privato">@Euro(pagina.TotaleUscite)</strong></span>
+        @if (pagina.TotaleTrasferimenti > 0)
+        {
+            <span>Trasferimenti <strong class="importo-privato">@Euro(pagina.TotaleTrasferimenti)</strong></span>
+        }
+        @if (pagina.TotaleRoundUp > 0)
+        {
+            <span>Round-up <strong class="importo-privato">@Euro(pagina.TotaleRoundUp)</strong></span>
+        }
+        @if (pagina.TotaleSaveback > 0)
+        {
+            <span>Saveback <strong class="text-success importo-privato">@Euro(pagina.TotaleSaveback)</strong></span>
+        }
+        <span>
+            Differenza
+            <strong class="importo-privato @ClasseImporto(pagina.TotaleEntrate - pagina.TotaleUscite)">
+                @Euro(pagina.TotaleEntrate - pagina.TotaleUscite)
+            </strong>
+        </span>
+    </div>
+
+    @if (pagina.Elementi.Count == 0)
+    {
+        <p>Nessun movimento trovato.</p>
+    }
+    else
+    {
+        <div class="table-responsive">
+            <table class="table align-middle">
+                <thead>
+                <tr>
+                    <th>Data</th>
+                    <th>Descrizione</th>
+                    <th>Categoria</th>
+                    <th class="text-end">Importo</th>
+                    <th class="text-end"></th>
+                </tr>
+                </thead>
+
+                <tbody>
+                @foreach (var m in pagina.Elementi)
+                {
+                    <tr>
+                        <td class="text-nowrap">@m.Data.ToString("dd/MM/yyyy")</td>
+
+                        <td>
+                            @m.Descrizione
+
+                            @if (m.Tipo == TipoMovimento.Trasferimento)
+                            {
+                                <div class="small text-body-secondary">
+                                    @m.Conto <span class="bi bi-arrow-right"></span> @m.ContoDestinazione
+                                </div>
+                            }
+                            else if (m.ContoId != IdPrincipale)
+                            {
+                                <div class="small text-body-secondary">@m.Conto</div>
+                            }
+
+                            @if (m.Origine == OrigineMovimento.Fattura)
+                            {
+                                <span class="badge text-bg-secondary ms-1">Fattura</span>
+                            }
+
+                            @if (m.Origine == OrigineMovimento.Ricorrenza)
+                            {
+                                <span class="badge text-bg-info ms-1" title="Generato da una ricorrenza">
+                                    <span class="bi bi-arrow-repeat"></span>
+                                </span>
+                            }
+
+                            @if (!string.IsNullOrWhiteSpace(m.Note))
+                            {
+                                <span class="bi bi-sticky ms-1 text-body-secondary" title="@m.Note"></span>
+                            }
+                        </td>
+
+                        <td>@m.Categoria</td>
+
+                        <td class="text-end text-nowrap fw-semibold importo-privato @ClasseTipo(m.Tipo)">
+                            @SegnoTipo(m.Tipo)@Euro(m.Importo)
+
+                            @if (m.RoundUp > 0)
+                            {
+                                <div class="small fw-normal text-body-secondary" title="Round-up: dal conto al deposito">↑@Euro(m.RoundUp)</div>
+                            }
+
+                            @if (m.Saveback > 0)
+                            {
+                                <div class="small fw-normal text-success" title="Saveback: versato dalla banca nel deposito">+@Euro(m.Saveback) saveback</div>
+                            }
+                        </td>
+
+                        <td class="text-end text-nowrap">
+                            <button class="btn btn-warning btn-sm" @onclick="() => ApriModifica(m)">
+                                Modifica
+                            </button>
+
+                            <button class="btn btn-danger btn-sm ms-1" @onclick="() => movimentoDaEliminare = m">
+                                Elimina
+                            </button>
+                        </td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+        </div>
+
+        @if (TotalePagine > 1)
+        {
+            <div class="d-flex justify-content-center align-items-center gap-3">
+                <button class="btn btn-outline-secondary btn-sm"
+                        disabled="@(paginaCorrente <= 1)"
+                        @onclick="() => VaiAPaginaAsync(paginaCorrente - 1)">
+                    Precedente
+                </button>
+
+                <span>Pagina @paginaCorrente di @TotalePagine</span>
+
+                <button class="btn btn-outline-secondary btn-sm"
+                        disabled="@(paginaCorrente >= TotalePagine)"
+                        @onclick="() => VaiAPaginaAsync(paginaCorrente + 1)">
+                    Successiva
+                </button>
+            </div>
+        }
+    }
+}
+
+@* Form di creazione / modifica *@
+@if (mostraForm)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <EditForm Model="form" OnValidSubmit="SalvaAsync">
+
+                    <div class="modal-header">
+                        <h5 class="modal-title">
+                            @(idModifica.HasValue ? "Modifica movimento" : form.Tipo switch
+                            {
+                                TipoMovimento.Entrata => "Nuova entrata",
+                                TipoMovimento.Trasferimento => "Nuovo trasferimento",
+                                _ => "Nuova uscita"
+                            })
+                        </h5>
+
+                        <button type="button" class="btn-close" @onclick="ChiudiForm"></button>
+                    </div>
+
+                    <div class="modal-body">
+
+                        @if (erroriForm.Count > 0)
+                        {
+                            <div class="alert alert-danger">
+                                <ul class="mb-0">
+                                    @foreach (var messaggio in erroriForm)
+                                    {
+                                        <li>@messaggio</li>
+                                    }
+                                </ul>
+                            </div>
+                        }
+
+                        <div class="row g-3">
+
+                            <div class="col-12">
+                                <div class="btn-group w-100" role="group">
+                                    <button type="button"
+                                            class="btn @(form.Tipo == TipoMovimento.Entrata ? "btn-success" : "btn-outline-success")"
+                                            @onclick="() => CambiaTipo(TipoMovimento.Entrata)">
+                                        Entrata
+                                    </button>
+
+                                    <button type="button"
+                                            class="btn @(form.Tipo == TipoMovimento.Uscita ? "btn-danger" : "btn-outline-danger")"
+                                            @onclick="() => CambiaTipo(TipoMovimento.Uscita)">
+                                        Uscita
+                                    </button>
+
+                                    <button type="button"
+                                            class="btn @(form.Tipo == TipoMovimento.Trasferimento ? "btn-primary" : "btn-outline-primary")"
+                                            @onclick="() => CambiaTipo(TipoMovimento.Trasferimento)">
+                                        Trasferimento
+                                    </button>
+                                </div>
+                            </div>
+
+                            @if (form.Tipo == TipoMovimento.Trasferimento)
+                            {
+                                <div class="col-6">
+                                    <label class="form-label">Da</label>
+                                    <InputSelect class="form-select" @bind-Value="form.ContoId">
+                                        @foreach (var c in Conti)
+                                        {
+                                            <option value="@c.Id">@c.Nome</option>
+                                        }
+                                    </InputSelect>
+                                </div>
+
+                                <div class="col-6">
+                                    <label class="form-label">A</label>
+                                    <InputSelect class="form-select" @bind-Value="form.ContoDestinazioneId">
+                                        @foreach (var c in Conti.Where(c => c.Id != form.ContoId))
+                                        {
+                                            <option value="@c.Id">@c.Nome</option>
+                                        }
+                                    </InputSelect>
+                                </div>
+                            }
+                            else if (Conti.Count > 1)
+                            {
+                                <div class="col-12">
+                                    <label class="form-label">Conto</label>
+                                    <InputSelect class="form-select" @bind-Value="form.ContoId">
+                                        @foreach (var c in Conti)
+                                        {
+                                            <option value="@c.Id">@c.Nome</option>
+                                        }
+                                    </InputSelect>
+                                </div>
+                            }
+
+                            <div class="col-6">
+                                <label class="form-label">Importo (€)</label>
+                                @* Immediato: l'anteprima del round-up deve aggiornarsi mentre si scrive. *@
+                                <InputImporto class="form-control" @bind-Value="form.Importo" Immediato="true" />
+                            </div>
+
+                            <div class="col-6">
+                                <label class="form-label">Data</label>
+                                <InputDate class="form-control" @bind-Value="form.Data" />
+                            </div>
+
+                            @if (form.Tipo == TipoMovimento.Uscita)
+                            {
+                                <div class="col-12">
+                                    <div class="form-check">
+                                        <InputCheckbox class="form-check-input" id="roundup" @bind-Value="form.ApplicaRoundUp" />
+                                        <label class="form-check-label" for="roundup">
+                                            Applica round-up
+                                            @if (form.ApplicaRoundUp)
+                                            {
+                                                <span class="text-body-secondary">
+                                                    → +@Euro(LifeCore.Features.Movimenti.RoundUp.Calcola(form.Importo)) nel deposito
+                                                </span>
+                                            }
+                                        </label>
+                                    </div>
+
+                                    <div class="form-check">
+                                        <InputCheckbox class="form-check-input" id="saveback" @bind-Value="form.ApplicaSaveback" />
+                                        <label class="form-check-label" for="saveback">
+                                            Applica saveback
+                                            @if (form.ApplicaSaveback)
+                                            {
+                                                <span class="text-body-secondary">
+                                                    → +@Euro(LifeCore.Features.Movimenti.Saveback.Calcola(form.Importo)) regalati nel deposito
+                                                </span>
+                                            }
+                                        </label>
+                                    </div>
+                                </div>
+                            }
+
+                            <div class="col-12">
+                                <label class="form-label">Descrizione</label>
+                                <InputText class="form-control" @bind-Value="form.Descrizione" />
+                            </div>
+
+                            <div class="col-12">
+                                <label class="form-label">Categoria</label>
+                                <InputSelect class="form-select" @bind-Value="form.CategoriaId">
+                                    @foreach (var c in categorie.Where(c => c.Tipo == form.Tipo))
+                                    {
+                                        <option value="@c.Id">@c.Nome</option>
+                                    }
+                                </InputSelect>
+                            </div>
+
+                            <div class="col-12">
+                                <label class="form-label">Note</label>
+                                <InputTextArea class="form-control" rows="2" @bind-Value="form.Note" />
+                            </div>
+
+                        </div>
+                    </div>
+
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-secondary" @onclick="ChiudiForm">
+                            Annulla
+                        </button>
+
+                        <button type="submit" class="btn btn-primary" disabled="@salvataggio">
+                            Salva
+                        </button>
+                    </div>
+
+                </EditForm>
+            </div>
+        </div>
+    </div>
+}
+
+@* Saldo iniziale *@
+@if (contoSaldoIniziale is { } contoSaldo)
+{
+    var depositoSaldo = contoSaldo.Tipo == TipoConto.Investimento;
+
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+
+                <div class="modal-header">
+                    <h5 class="modal-title">Saldo iniziale: @contoSaldo.Nome</h5>
+                    <button type="button" class="btn-close" @onclick="() => contoSaldoIniziale = null"></button>
+                </div>
+
+                <div class="modal-body">
+                    @if (depositoSaldo)
+                    {
+                        <p class="text-body-secondary">
+                            Inserisci la cifra <strong>investita</strong> che vedi oggi nell'app della banca
+                            (il capitale versato, non il valore attuale con guadagni e perdite) e la data di oggi.
+                            Da lì in poi LifeCore aggiunge da solo PAC, round-up e saveback.
+                        </p>
+                    }
+                    else
+                    {
+                        <p class="text-body-secondary">
+                            Quanto c'era sul conto all'inizio. Il saldo attuale viene calcolato da qui
+                            aggiungendo le entrate e togliendo le uscite.
+                        </p>
+                    }
+
+                    @if (erroriForm.Count > 0)
+                    {
+                        <div class="alert alert-danger">@string.Join(" ", erroriForm)</div>
+                    }
+
+                    <div class="row g-3">
+                        <div class="col-6">
+                            <label class="form-label">@(depositoSaldo ? "Capitale versato (€)" : "Saldo iniziale (€)")</label>
+                            <InputImporto class="form-control" @bind-Value="saldoIniziale" />
+                        </div>
+
+                        <div class="col-6">
+                            <label class="form-label">Al giorno</label>
+                            <InputDate class="form-control" @bind-Value="dataSaldoIniziale" />
+                        </div>
+
+                        <div class="col-12 small text-body-secondary">
+                            @if (dataSaldoIniziale is { } data)
+                            {
+                                <span>I movimenti di questo conto fino al @data.ToString("dd/MM/yyyy") compreso non contano: sono già nella cifra.</span>
+                            }
+                            else
+                            {
+                                <span>Senza data contano tutti i movimenti registrati.</span>
+                            }
+                        </div>
+                    </div>
+                </div>
+
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" @onclick="() => contoSaldoIniziale = null">
+                        Annulla
+                    </button>
+
+                    <button type="button" class="btn btn-primary" disabled="@salvataggio" @onclick="SalvaSaldoInizialeAsync">
+                        Salva
+                    </button>
+                </div>
+
+            </div>
+        </div>
+    </div>
+}
+
+@* Profitto del deposito *@
+@if (contoAggiunta is { } contoA)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog modal-dialog-centered modal-sm">
+            <div class="modal-content">
+
+                <div class="modal-header">
+                    <h5 class="modal-title">Aggiungi al versato</h5>
+                    <button type="button" class="btn-close" @onclick="() => contoAggiunta = null"></button>
+                </div>
+
+                <div class="modal-body">
+                    <p class="small text-body-secondary">
+                        Per i soldi entrati nel deposito che LifeCore non ha contato, per esempio round-up e saveback
+                        di pagamenti precedenti investiti dalla banca. Il conto principale non cambia.
+                    </p>
+
+                    @if (erroriForm.Count > 0)
+                    {
+                        <div class="alert alert-danger">@string.Join(" ", erroriForm)</div>
+                    }
+
+                    <label class="form-label">Importo (€)</label>
+                    <InputImporto class="form-control" @bind-Value="aggiuntaVersato" Immediato="true" />
+
+                    <div class="small text-body-secondary mt-2">
+                        Versato @Euro(contoA.Saldo) → @Euro(contoA.Saldo + aggiuntaVersato)
+                    </div>
+                </div>
+
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" @onclick="() => contoAggiunta = null">Annulla</button>
+                    <button type="button" class="btn btn-primary" disabled="@(salvataggio || aggiuntaVersato == 0)" @onclick="SalvaAggiuntaVersatoAsync">
+                        Aggiungi
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@if (contoProfitto is { } contoP)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">Profitto: @contoP.Nome</h5>
+                    <button type="button" class="btn-close" @onclick="() => contoProfitto = null"></button>
+                </div>
+
+                <div class="modal-body">
+                    <p class="text-body-secondary">
+                        Il guadagno (o la perdita, con il segno meno) che vedi oggi nell'app della banca.
+                        È solo informativo: non sposta soldi e non cambia il versato, ma entra nel patrimonio.
+                    </p>
+
+                    @if (erroriForm.Count > 0)
+                    {
+                        <div class="alert alert-danger">@string.Join(" ", erroriForm)</div>
+                    }
+
+                    <div class="row g-3">
+                        <div class="col-6">
+                            <label class="form-label">Profitto (€)</label>
+                            <InputImporto class="form-control" @bind-Value="profitto" Immediato="true" />
+                        </div>
+
+                        <div class="col-6">
+                            <label class="form-label">Al giorno</label>
+                            <InputDate class="form-control" @bind-Value="dataProfitto" />
+                        </div>
+
+                        <div class="col-12 small text-body-secondary">
+                            Versato @Euro(contoP.Saldo) → valore @Euro(contoP.Saldo + profitto)
+                        </div>
+                    </div>
+                </div>
+
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" @onclick="() => contoProfitto = null">Annulla</button>
+                    <button type="button" class="btn btn-primary" disabled="@salvataggio" @onclick="SalvaProfittoAsync">Salva</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@* Conferma eliminazione *@
+@if (movimentoDaEliminare is not null)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+
+                <div class="modal-header">
+                    <h5 class="modal-title">Elimina movimento</h5>
+                    <button type="button" class="btn-close" disabled="@eliminazioneInCorso" @onclick="() => movimentoDaEliminare = null"></button>
+                </div>
+
+                <div class="modal-body">
+                    <p class="mb-2">
+                        Vuoi davvero eliminare
+                        <strong>@movimentoDaEliminare.Descrizione</strong>
+                        del @movimentoDaEliminare.Data.ToString("dd/MM/yyyy")
+                        da <strong>@Euro(movimentoDaEliminare.Importo)</strong>?
+                    </p>
+
+                    @if (movimentoDaEliminare.Origine == OrigineMovimento.Fattura)
+                    {
+                        <p class="mb-2">La fattura collegata resterà segnata come pagata.</p>
+                    }
+
+                    <p class="text-body-secondary mb-0">L'operazione non può essere annullata.</p>
+                </div>
+
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" disabled="@eliminazioneInCorso" @onclick="() => movimentoDaEliminare = null">
+                        Annulla
+                    </button>
+
+                    <button type="button" class="btn btn-danger" disabled="@eliminazioneInCorso" @onclick="ConfermaEliminazioneAsync">
+                        Elimina
+                    </button>
+                </div>
+
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+
+    #region Costanti
+
+    private const int DimensionePagina = 25;
+
+    private static readonly System.Globalization.CultureInfo Italiano = new("it-IT");
+
+    #endregion
+
+    #region Stato della pagina
+
+    private SaldoDto? saldo;
+    private MovimentiPaginatiDto? pagina;
+    private List<CategoriaDto> categorie = [];
+    private int paginaCorrente = 1;
+    private string? errore;
+
+    private bool mostraForm;
+    private bool salvataggio;
+    private List<string> erroriForm = [];
+    private FormMovimento form = new();
+    private int? idModifica;
+
+    private SaldoContoDto? contoProfitto;
+    private decimal profitto;
+    private DateOnly dataProfitto = DateOnly.FromDateTime(DateTime.Today);
+
+    private SaldoContoDto? contoAggiunta;
+    private decimal aggiuntaVersato;
+    private SaldoContoDto? contoSaldoIniziale;
+    private decimal saldoIniziale;
+    private DateOnly? dataSaldoIniziale;
+
+    private const int IdPrincipale = 1;
+
+    /// <summary>
+    /// Conti per filtri e form (liquidità, deposito ETF).
+    /// </summary>
+    private List<SaldoContoDto> Conti => saldo?.Conti ?? [];
+
+    private MovimentoDto? movimentoDaEliminare;
+    private bool eliminazioneInCorso;
+
+    private List<MovimentoDaConfermareDto> daConfermare = [];
+    private Dictionary<int, decimal> importiProposti = [];
+    private bool propostaInCorso;
+
+    private int TotalePagine =>
+        pagina is null ? 1 : Math.Max(1, (int)Math.Ceiling(pagina.TotaleElementi / (double)DimensionePagina));
+
+    #endregion
+
+    #region Filtri
+
+    private string filtroTipoValue = "";
+    private string filtroCategoriaValue = "";
+    private DateOnly? filtroDal;
+    private DateOnly? filtroAl;
+    private string? filtroTesto;
+    private string filtroContoValue = "";
+
+    private TipoMovimento? FiltroTipo =>
+        Enum.TryParse<TipoMovimento>(filtroTipoValue, out var tipo) ? tipo : null;
+
+    /// <summary>
+    /// Categorie mostrate nel filtro: solo quelle del tipo scelto, se c'è.
+    /// </summary>
+    private IEnumerable<CategoriaDto> CategorieFiltrabili =>
+        FiltroTipo is { } tipo ? categorie.Where(c => c.Tipo == tipo) : categorie;
+
+    #endregion
+
+    #region Modello del form
+
+    private class FormMovimento
+    {
+        public TipoMovimento Tipo { get; set; } = TipoMovimento.Uscita;
+
+        public decimal Importo { get; set; }
+
+        public DateOnly Data { get; set; } = DateOnly.FromDateTime(DateTime.Today);
+
+        public string Descrizione { get; set; } = "";
+
+        public int CategoriaId { get; set; }
+
+        public string? Note { get; set; }
+
+        /// <summary>
+        /// Round-up e saveback spuntati di default per le nuove uscite: di solito sono pagamenti con carta.
+        /// </summary>
+        public bool ApplicaRoundUp { get; set; } = true;
+
+        public bool ApplicaSaveback { get; set; } = true;
+
+        public int ContoId { get; set; } = IdPrincipale;
+
+        public int? ContoDestinazioneId { get; set; }
+    }
+
+    #endregion
+
+    #region Formattazione
+
+    private static string Euro(decimal importo) => importo.ToString("N2", Italiano) + " €";
+
+    private static string ClasseImporto(decimal importo) => importo < 0 ? "text-danger" : "";
+
+    private static string ClasseTipo(TipoMovimento tipo) => tipo switch
+    {
+        TipoMovimento.Entrata => "text-success",
+        TipoMovimento.Uscita => "text-danger",
+        _ => "text-primary"
+    };
+
+    private static string SegnoTipo(TipoMovimento tipo) => tipo switch
+    {
+        TipoMovimento.Entrata => "+",
+        TipoMovimento.Uscita => "−",
+        _ => "⇄ "
+    };
+
+    /// <summary>
+    /// Nel filtro "Tutti" ci sono categorie con lo stesso nome ("Altro"): le distinguiamo con il tipo.
+    /// </summary>
+    private string NomeCategoria(CategoriaDto categoria) =>
+        FiltroTipo is null
+            ? $"{categoria.Nome} ({categoria.Tipo switch
+            {
+                TipoMovimento.Entrata => "entrata",
+                TipoMovimento.Uscita => "uscita",
+                _ => "trasferimento"
+            }})"
+            : categoria.Nome;
+
+    #endregion
+
+    #region Lifecycle e caricamento
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            categorie = await Api.GetCategorieAsync();
+        }
+        catch (HttpRequestException ex)
+        {
+            errore = $"Impossibile contattare l'API: {ex.Message}";
+        }
+
+        await CaricaAsync();
+    }
+
+    private async Task CaricaAsync()
+    {
+        try
+        {
+            var filtri = new FiltroMovimentiRequest(
+                FiltroTipo,
+                int.TryParse(filtroCategoriaValue, out var categoriaId) ? categoriaId : null,
+                filtroDal,
+                filtroAl,
+                filtroTesto,
+                paginaCorrente,
+                DimensionePagina,
+                int.TryParse(filtroContoValue, out var contoId) ? contoId : null);
+
+            saldo = await Api.GetSaldoAsync();
+            pagina = await Api.GetPaginaAsync(filtri);
+            daConfermare = await Api.GetDaConfermareAsync();
+            importiProposti = daConfermare.ToDictionary(p => p.Id, p => p.Importo);
+        }
+        catch (HttpRequestException ex)
+        {
+            errore = $"Impossibile contattare l'API: {ex.Message}";
+            pagina = new MovimentiPaginatiDto([], 0, 0, 0, 0);
+        }
+    }
+
+    private async Task VaiAPaginaAsync(int numero)
+    {
+        paginaCorrente = numero;
+        await CaricaAsync();
+    }
+
+    #endregion
+
+    #region Gestione filtri
+
+    private async Task ApplicaFiltriAsync()
+    {
+        errore = null;
+        paginaCorrente = 1;
+
+        // Una categoria di un altro tipo darebbe sempre zero risultati.
+        if (int.TryParse(filtroCategoriaValue, out var id) && CategorieFiltrabili.All(c => c.Id != id))
+            filtroCategoriaValue = "";
+
+        await CaricaAsync();
+    }
+
+    private async Task ResetFiltriAsync()
+    {
+        filtroTipoValue = "";
+        filtroCategoriaValue = "";
+        filtroDal = null;
+        filtroAl = null;
+        filtroTesto = null;
+        filtroContoValue = "";
+
+        await ApplicaFiltriAsync();
+    }
+
+    private async Task QuestoMeseAsync()
+    {
+        var oggi = DateOnly.FromDateTime(DateTime.Today);
+        filtroDal = new DateOnly(oggi.Year, oggi.Month, 1);
+        filtroAl = filtroDal.Value.AddMonths(1).AddDays(-1);
+
+        await ApplicaFiltriAsync();
+    }
+
+    private async Task MeseScorsoAsync()
+    {
+        var oggi = DateOnly.FromDateTime(DateTime.Today);
+        filtroDal = new DateOnly(oggi.Year, oggi.Month, 1).AddMonths(-1);
+        filtroAl = filtroDal.Value.AddMonths(1).AddDays(-1);
+
+        await ApplicaFiltriAsync();
+    }
+
+    #endregion
+
+    #region Gestione form
+
+    private void ApriNuovo(TipoMovimento tipo)
+    {
+        idModifica = null;
+        erroriForm = [];
+        errore = null;
+        form = new FormMovimento();
+        CambiaTipo(tipo);
+        mostraForm = true;
+    }
+
+    private void ApriModifica(MovimentoDto movimento)
+    {
+        idModifica = movimento.Id;
+        erroriForm = [];
+        errore = null;
+
+        form = new FormMovimento
+        {
+            Tipo = movimento.Tipo,
+            Importo = movimento.Importo,
+            Data = movimento.Data,
+            Descrizione = movimento.Descrizione,
+            CategoriaId = movimento.CategoriaId,
+            Note = movimento.Note,
+            ApplicaRoundUp = movimento.ApplicaRoundUp,
+            ApplicaSaveback = movimento.ApplicaSaveback,
+            ContoId = movimento.ContoId,
+            ContoDestinazioneId = movimento.ContoDestinazioneId
+        };
+
+        mostraForm = true;
+    }
+
+    /// <summary>
+    /// Cambia tipo e, se la categoria scelta non è adatta, seleziona la prima del nuovo tipo.
+    /// </summary>
+    private void CambiaTipo(TipoMovimento tipo)
+    {
+        form.Tipo = tipo;
+
+        var adatte = categorie.Where(c => c.Tipo == tipo).ToList();
+
+        if (adatte.All(c => c.Id != form.CategoriaId))
+            form.CategoriaId = adatte.FirstOrDefault()?.Id ?? 0;
+
+        // Trasferimento: di default dal conto liquidità al deposito (il PAC).
+        if (tipo == TipoMovimento.Trasferimento && form.ContoDestinazioneId is null)
+        {
+            form.ContoId = IdPrincipale;
+            form.ContoDestinazioneId = Conti.FirstOrDefault(c => c.Tipo == TipoConto.Investimento)?.Id;
+        }
+    }
+
+    private void ChiudiForm()
+    {
+        mostraForm = false;
+        idModifica = null;
+    }
+
+    private async Task SalvaAsync()
+    {
+        erroriForm = [];
+        salvataggio = true;
+
+        try
+        {
+            var dati = new SalvaMovimentoRequest(
+                form.Tipo,
+                form.Data,
+                form.Importo,
+                form.Descrizione,
+                form.CategoriaId,
+                form.Note,
+                form.Tipo == TipoMovimento.Uscita && form.ApplicaRoundUp,
+                form.Tipo == TipoMovimento.Uscita && form.ApplicaSaveback,
+                form.ContoId,
+                form.Tipo == TipoMovimento.Trasferimento ? form.ContoDestinazioneId : null);
+
+            var esito = idModifica.HasValue
+                ? await Api.ModificaAsync(idModifica.Value, dati)
+                : await Api.CreaAsync(dati);
+
+            if (esito.Successo)
+            {
+                ChiudiForm();
+                await CaricaAsync();
+            }
+            else
+            {
+                erroriForm = esito.Errori ?? ["I dati inseriti non sono validi."];
+            }
+        }
+        catch (HttpRequestException ex)
+        {
+            erroriForm = [$"Salvataggio non riuscito: {ex.Message}"];
+        }
+        finally
+        {
+            salvataggio = false;
+        }
+    }
+
+    #endregion
+
+    #region Profitto del deposito
+
+    private void ApriProfitto(SaldoContoDto conto)
+    {
+        erroriForm = [];
+        profitto = conto.Profitto ?? 0;
+        dataProfitto = DateOnly.FromDateTime(DateTime.Today);
+        contoProfitto = conto;
+    }
+
+    private async Task SalvaProfittoAsync()
+    {
+        erroriForm = [];
+        salvataggio = true;
+
+        try
+        {
+            var esito = await Api.ImpostaProfittoAsync(profitto, dataProfitto);
+
+            if (esito.Successo)
+            {
+                contoProfitto = null;
+                await CaricaAsync();
+            }
+            else
+            {
+                erroriForm = esito.Errori ?? ["Il profitto non è valido."];
+            }
+        }
+        catch (HttpRequestException ex)
+        {
+            erroriForm = [$"Salvataggio non riuscito: {ex.Message}"];
+        }
+        finally
+        {
+            salvataggio = false;
+        }
+    }
+
+    #endregion
+
+    #region Saldo iniziale
+
+    private void ApriSaldoIniziale(SaldoContoDto conto)
+    {
+        erroriForm = [];
+        saldoIniziale = conto.SaldoIniziale;
+
+        // Per il deposito si parte dalla cifra investita letta oggi: proponiamo la data di oggi.
+        dataSaldoIniziale = conto.DataSaldoIniziale
+                            ?? (conto.Tipo == TipoConto.Investimento ? DateOnly.FromDateTime(DateTime.Today) : null);
+
+        contoSaldoIniziale = conto;
+    }
+
+    private async Task SalvaSaldoInizialeAsync()
+    {
+        erroriForm = [];
+        salvataggio = true;
+
+        try
+        {
+            var esito = await Api.ImpostaSaldoInizialeAsync(saldoIniziale, contoSaldoIniziale!.Id, dataSaldoIniziale);
+
+            if (esito.Successo)
+            {
+                contoSaldoIniziale = null;
+                await CaricaAsync();
+            }
+            else
+            {
+                erroriForm = esito.Errori ?? ["Il saldo non è valido."];
+            }
+        }
+        catch (HttpRequestException ex)
+        {
+            erroriForm = [$"Salvataggio non riuscito: {ex.Message}"];
+        }
+        finally
+        {
+            salvataggio = false;
+        }
+    }
+
+    private void ApriAggiuntaVersato(SaldoContoDto conto)
+    {
+        erroriForm = [];
+        aggiuntaVersato = 0;
+        contoAggiunta = conto;
+    }
+
+    /// <summary>
+    /// Somma l'importo al saldo iniziale del deposito, lasciando la data com'è:
+    /// i movimenti dopo quella data continuano a contare e il versato cresce esattamente dell'importo.
+    /// </summary>
+    private async Task SalvaAggiuntaVersatoAsync()
+    {
+        erroriForm = [];
+        salvataggio = true;
+
+        try
+        {
+            var conto = contoAggiunta!;
+            var esito = await Api.ImpostaSaldoInizialeAsync(conto.SaldoIniziale + aggiuntaVersato, conto.Id, conto.DataSaldoIniziale);
+
+            if (esito.Successo)
+            {
+                contoAggiunta = null;
+                await CaricaAsync();
+            }
+            else
+            {
+                erroriForm = esito.Errori ?? ["L'importo non è valido."];
+            }
+        }
+        catch (HttpRequestException ex)
+        {
+            erroriForm = [$"Salvataggio non riuscito: {ex.Message}"];
+        }
+        finally
+        {
+            salvataggio = false;
+        }
+    }
+
+    #endregion
+
+    #region Proposte da confermare
+
+    private async Task ConfermaPropostaAsync(MovimentoDaConfermareDto proposta)
+    {
+        errore = null;
+        propostaInCorso = true;
+
+        try
+        {
+            var esito = await Api.ConfermaAsync(proposta.Id, importiProposti[proposta.Id]);
+
+            if (!esito.Successo)
+                errore = string.Join(" ", esito.Errori ?? ["Conferma non riuscita."]);
+
+            await CaricaAsync();
+        }
+        catch (HttpRequestException ex)
+        {
+            errore = $"Conferma non riuscita: {ex.Message}";
+        }
+        finally
+        {
+            propostaInCorso = false;
+        }
+    }
+
+    private async Task SaltaPropostaAsync(MovimentoDaConfermareDto proposta)
+    {
+        errore = null;
+        propostaInCorso = true;
+
+        try
+        {
+            await Api.SaltaAsync(proposta.Id);
+            await CaricaAsync();
+        }
+        catch (HttpRequestException ex)
+        {
+            errore = $"Operazione non riuscita: {ex.Message}";
+        }
+        finally
+        {
+            propostaInCorso = false;
+        }
+    }
+
+    #endregion
+
+    #region Eliminazione
+
+    private async Task ConfermaEliminazioneAsync()
+    {
+        if (movimentoDaEliminare is null)
+            return;
+
+        eliminazioneInCorso = true;
+
+        try
+        {
+            if (!await Api.EliminaAsync(movimentoDaEliminare.Id))
+                errore = "Il movimento non esiste più.";
+
+            movimentoDaEliminare = null;
+
+            // Se era l'ultimo della pagina, torniamo a quella precedente.
+            if (pagina is { Elementi.Count: 1 } && paginaCorrente > 1)
+                paginaCorrente--;
+
+            await CaricaAsync();
+        }
+        catch (HttpRequestException ex)
+        {
+            movimentoDaEliminare = null;
+            errore = $"Eliminazione non riuscita: {ex.Message}";
+        }
+        finally
+        {
+            eliminazioneInCorso = false;
+        }
+    }
+
+    #endregion
+}

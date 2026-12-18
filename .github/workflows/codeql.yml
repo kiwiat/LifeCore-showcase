@@ -1,0 +1,68 @@
+name: CodeQL
+
+# Analisi statica di sicurezza del codice C# (audit S-11).
+on:
+  push:
+    branches: [master, develop]
+  pull_request:
+    branches: [master]
+  schedule:
+    - cron: "17 6 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  analyze:
+    runs-on: ubuntu-latest
+
+    permissions:
+      actions: read          # nei repository privati CodeQL legge i dati della run
+      contents: read
+      security-events: write
+
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        with:
+          dotnet-version: 10.0.x
+
+      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          languages: csharp
+          build-mode: manual
+          queries: security-and-quality
+
+      - name: Build
+        run: dotnet build LifeCore.sln --configuration Release
+
+      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          category: "/language:csharp"
+          upload: never
+          output: sarif
+
+      # Con build-mode manual paths-ignore non vale: i risultati nel codice generato dai source
+      # generator (obj/) si tolgono dal SARIF prima di caricarlo.
+      - name: Escludi il codice generato
+        run: |
+          python3 - sarif/csharp.sarif <<'PY'
+          import json, sys
+          path = sys.argv[1]
+          with open(path, encoding="utf-8") as f:
+              sarif = json.load(f)
+          for run in sarif["runs"]:
+              run["results"] = [
+                  r for r in run.get("results", [])
+                  if not any("/obj/" in "/" + l["physicalLocation"]["artifactLocation"]["uri"]
+                             for l in r.get("locations", []))
+              ]
+          with open(path, "w", encoding="utf-8") as f:
+              json.dump(sarif, f)
+          PY
+
+      - uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: sarif/csharp.sarif
+          category: "/language:csharp"

@@ -1,0 +1,66 @@
+@using LifeCore.Features.Movimenti
+
+@* Come InputImporto, per un importo che si può lasciare vuoto (per esempio la RAL): vuoto = null. *@
+<input type="text"
+       inputmode="decimal"
+       autocomplete="off"
+       @attributes="AdditionalAttributes"
+       class="@Classe"
+       value="@_testo"
+       @onchange="AlCambioAsync" />
+
+@if (_nonValido)
+{
+    <div class="invalid-feedback d-block">Non è un importo: scrivi per esempio 38.000 o lascia vuoto.</div>
+}
+
+@code {
+    [Parameter]
+    public decimal? Value { get; set; }
+
+    [Parameter]
+    public EventCallback<decimal?> ValueChanged { get; set; }
+
+    [Parameter(CaptureUnmatchedValues = true)]
+    public IReadOnlyDictionary<string, object>? AdditionalAttributes { get; set; }
+
+    private string _testo = "";
+    private decimal? _ultimoValore;
+    private bool _impostato;
+    private bool _nonValido;
+
+    private string Classe =>
+        $"{(AdditionalAttributes?.TryGetValue("class", out var classe) == true ? classe : "form-control")}{(_nonValido ? " is-invalid" : "")}";
+
+    protected override void OnParametersSet()
+    {
+        if (_impostato && _ultimoValore == Value)
+            return;
+
+        _impostato = true;
+        _ultimoValore = Value;
+        _nonValido = false;
+        _testo = Value is { } importo ? LetturaImporti.Formatta(importo) : "";
+    }
+
+    private async Task AlCambioAsync(ChangeEventArgs e)
+    {
+        _testo = e.Value?.ToString() ?? "";
+        decimal? importo = null;
+
+        if (!string.IsNullOrWhiteSpace(_testo))
+        {
+            _nonValido = !LetturaImporti.TryLeggi(_testo, out var letto);
+
+            if (_nonValido)
+                return;
+
+            importo = letto;
+            _testo = LetturaImporti.Formatta(letto);
+        }
+
+        _nonValido = false;
+        _ultimoValore = importo;
+        await ValueChanged.InvokeAsync(importo);
+    }
+}

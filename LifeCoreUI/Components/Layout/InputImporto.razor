@@ -1,0 +1,84 @@
+@using LifeCore.Features.Movimenti
+
+@* Campo per un importo in euro: accetta la virgola e il punto (LetturaImporti) e, se il testo non è un numero,
+   lo dice invece di tenere in silenzio il valore precedente come un campo numerico del browser.
+   Sul telefono apre la tastiera numerica. *@
+<input type="text"
+       inputmode="decimal"
+       autocomplete="off"
+       @attributes="AdditionalAttributes"
+       class="@Classe"
+       value="@_testo"
+       @oninput="AllInputAsync"
+       @onchange="AlCambioAsync" />
+
+@if (_nonValido)
+{
+    <div class="invalid-feedback d-block">Non è un importo: scrivi per esempio 12,50.</div>
+}
+
+@code {
+    [Parameter]
+    public decimal Value { get; set; }
+
+    [Parameter]
+    public EventCallback<decimal> ValueChanged { get; set; }
+
+    /// <summary>
+    /// Aggiorna il valore a ogni tasto e non solo uscendo dal campo: serve alle anteprime (round-up, saveback).
+    /// </summary>
+    [Parameter]
+    public bool Immediato { get; set; }
+
+    [Parameter(CaptureUnmatchedValues = true)]
+    public IReadOnlyDictionary<string, object>? AdditionalAttributes { get; set; }
+
+    // Il testo scritto resta com'è mentre si scrive: si riformatta solo uscendo dal campo
+    // o se il valore cambia da fuori (per esempio aprendo un altro movimento).
+    private string _testo = "";
+    private decimal? _ultimoValore;
+    private bool _nonValido;
+
+    private string Classe =>
+        $"{(AdditionalAttributes?.TryGetValue("class", out var classe) == true ? classe : "form-control")}{(_nonValido ? " is-invalid" : "")}";
+
+    protected override void OnParametersSet()
+    {
+        if (_ultimoValore == Value)
+            return;
+
+        _ultimoValore = Value;
+        _nonValido = false;
+        _testo = LetturaImporti.Formatta(Value);
+    }
+
+    private async Task AllInputAsync(ChangeEventArgs e)
+    {
+        _testo = e.Value?.ToString() ?? "";
+
+        // Mentre si scrive "12," non è ancora un numero: l'errore si mostra solo uscendo dal campo.
+        if (Immediato && LetturaImporti.TryLeggi(_testo, out var importo))
+        {
+            _nonValido = false;
+            await ImpostaAsync(importo);
+        }
+    }
+
+    private async Task AlCambioAsync(ChangeEventArgs e)
+    {
+        _testo = e.Value?.ToString() ?? "";
+        _nonValido = !LetturaImporti.TryLeggi(_testo, out var importo);
+
+        if (_nonValido)
+            return;
+
+        _testo = LetturaImporti.Formatta(importo);
+        await ImpostaAsync(importo);
+    }
+
+    private async Task ImpostaAsync(decimal importo)
+    {
+        _ultimoValore = importo;
+        await ValueChanged.InvokeAsync(importo);
+    }
+}

@@ -1,0 +1,25 @@
+@using LifeCore.Domain.Entities
+
+<span class="badge @Classe(Stato)">@StatiCandidatura.Nome(Stato)</span>
+
+@code {
+    [Parameter, EditorRequired]
+    public StatoCandidatura Stato { get; set; }
+
+    /// <summary>
+    /// Colore dello stato: blu per le candidature in corso, verde per i buoni esiti, rosso e grigio per le chiuse.
+    /// </summary>
+    public static string Classe(StatoCandidatura stato) => stato switch
+    {
+        StatoCandidatura.DaValutare => "text-bg-light border",
+        StatoCandidatura.Inviata => "text-bg-primary",
+        StatoCandidatura.InContatto => "text-bg-info",
+        StatoCandidatura.Colloquio => "text-bg-warning",
+        StatoCandidatura.Offerta => "text-bg-success",
+        StatoCandidatura.Accettata => "text-bg-success",
+        StatoCandidatura.Rifiutata => "text-bg-danger",
+        StatoCandidatura.Ritirata => "text-bg-secondary",
+        StatoCandidatura.Chiusa => "text-bg-dark",
+        _ => "text-bg-secondary"
+    };
+}

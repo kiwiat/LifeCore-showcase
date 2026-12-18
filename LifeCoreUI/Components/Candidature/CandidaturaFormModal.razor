@@ -1,0 +1,338 @@
+@using System.Globalization
+@using LifeCore.Domain.Entities
+@using LifeCore.Features.Candidature.Queries
+@using LifeCoreUI.Models.Candidature
+@using LifeCoreUI.Services
+@inject CandidaturaApiClient Api
+
+@* Modulo di una candidatura, per crearla o modificarla: usato dall'elenco e dalla scheda.
+   Mentre si scrive avvisa di ricandidature, clienti già seguiti da altri e RAL diverse da quelle già indicate. *@
+<div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+    <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable">
+        <div class="modal-content">
+
+            <EditForm Model="form" OnValidSubmit="SalvaAsync" class="d-flex flex-column overflow-hidden">
+
+                <div class="modal-header">
+                    <h5 class="modal-title">@(form.Id > 0 ? "Modifica candidatura" : "Nuova candidatura")</h5>
+                    <button type="button" class="btn-close" @onclick="OnChiudi" disabled="@salvataggio"></button>
+                </div>
+
+                <div class="modal-body">
+                    @if (errori.Count > 0)
+                    {
+                        <div class="alert alert-danger">
+                            <ul class="mb-0">
+                                @foreach (var messaggio in errori)
+                                {
+                                    <li>@messaggio</li>
+                                }
+                            </ul>
+                        </div>
+                    }
+
+                    <h6 class="text-body-secondary">La posizione</h6>
+                    <div class="row g-3 mb-4">
+                        <div class="col-md-6">
+                            <label class="form-label">Azienda</label>
+                            <InputText class="form-control" @bind-Value="form.Azienda" />
+
+                            @if (StessaAzienda.Count > 0)
+                            {
+                                <div class="form-text text-warning">
+                                    <span class="bi bi-exclamation-triangle"></span>
+                                    Hai già @StessaAzienda.Count candidatur@(StessaAzienda.Count == 1 ? "a" : "e") con @form.Azienda.Trim():
+                                    @string.Join(", ", StessaAzienda.Select(c => $"{c.Ruolo} ({StatiCandidatura.Nome(c.Stato)})")).
+                                </div>
+                            }
+                        </div>
+
+                        <div class="col-md-6">
+                            <label class="form-label">Ruolo</label>
+                            <InputText class="form-control" @bind-Value="form.Ruolo" />
+                        </div>
+
+                        <div class="col-md-4">
+                            <label class="form-label">Stato</label>
+                            <InputSelect class="form-select" @bind-Value="form.Stato">
+                                @foreach (var stato in StatiCandidatura.Ordine)
+                                {
+                                    <option value="@stato">@StatiCandidatura.Nome(stato)</option>
+                                }
+                            </InputSelect>
+                        </div>
+
+                        <div class="col-md-4">
+                            <label class="form-label">Data</label>
+                            <InputDate class="form-control" @bind-Value="form.DataCandidatura" />
+                        </div>
+
+                        <div class="col-md-4">
+                            <label class="form-label">Quanto ti interessa</label>
+                            <div class="d-flex align-items-center gap-1 fs-5">
+                                @for (var i = 1; i <= 5; i++)
+                                {
+                                    var valore = i;
+                                    <button type="button" class="btn btn-link p-0 text-warning"
+                                            title="@valore su 5"
+                                            @onclick="() => form.Priorita = form.Priorita == valore ? null : valore">
+                                        <span class="bi @(form.Priorita >= valore ? "bi-star-fill" : "bi-star")"></span>
+                                    </button>
+                                }
+                            </div>
+                        </div>
+                    </div>
+
+                    <h6 class="text-body-secondary">Il rapporto</h6>
+                    <div class="row g-3 mb-4">
+                        <div class="col-md-6">
+                            <label class="form-label">Tipo</label>
+                            <InputSelect class="form-select" @bind-Value="form.Tipo">
+                                <option value="">Non so</option>
+                                <option value="@TipoRapporto.Diretta">@StatiCandidatura.Nome(TipoRapporto.Diretta)</option>
+                                <option value="@TipoRapporto.Consulenza">@StatiCandidatura.Nome(TipoRapporto.Consulenza)</option>
+                                <option value="@TipoRapporto.Headhunter">@StatiCandidatura.Nome(TipoRapporto.Headhunter)</option>
+                            </InputSelect>
+                        </div>
+
+                        <div class="col-md-6">
+                            <label class="form-label">Cliente finale</label>
+                            <InputText class="form-control" @bind-Value="form.ClienteFinale"
+                                       placeholder="@(form.Tipo == TipoRapporto.Consulenza ? "Dove andresti a lavorare: chiedilo prima che inviino il CV" : "Per le consulenze")" />
+
+                            @if (StessoCliente.Count > 0)
+                            {
+                                <div class="form-text text-danger fw-semibold">
+                                    <span class="bi bi-exclamation-octagon"></span>
+                                    @form.ClienteFinale!.Trim() è già seguito da
+                                    @string.Join(", ", StessoCliente.Select(c => $"{c.Azienda} ({StatiCandidatura.Nome(c.Stato)})")):
+                                    attenzione alla doppia candidatura.
+                                </div>
+                            }
+                        </div>
+
+                        <div class="col-md-4">
+                            <label class="form-label">Fonte</label>
+                            <InputText class="form-control" @bind-Value="form.Portale"
+                                       placeholder="LinkedIn, Indeed, passaparola..." />
+                        </div>
+
+                        <div class="col-md-4">
+                            <label class="form-label">Agenzia o headhunter</label>
+                            <InputText class="form-control" @bind-Value="form.Agenzia" placeholder="Vuoto se diretta" />
+                        </div>
+
+                        <div class="col-md-4">
+                            <label class="form-label">Referente</label>
+                            <InputText class="form-control" @bind-Value="form.Referente" placeholder="Giulia (recruiter)" />
+                        </div>
+
+                        <div class="col-12">
+                            <div class="form-check">
+                                <InputCheckbox class="form-check-input" id="da-avvisare" @bind-Value="form.DaAvvisare" />
+                                <label class="form-check-label" for="da-avvisare">
+                                    Da avvisare se firmo altrove
+                                </label>
+                            </div>
+                        </div>
+                    </div>
+
+                    <h6 class="text-body-secondary">Dove</h6>
+                    <div class="row g-3 mb-4">
+                        <div class="col-md-5">
+                            <label class="form-label">Sede</label>
+                            <InputText class="form-control" @bind-Value="form.Sede" placeholder="Roma, Pomezia..." />
+                        </div>
+
+                        <div class="col-md-4">
+                            <label class="form-label">Modalità</label>
+                            <InputSelect class="form-select" @bind-Value="form.Modalita">
+                                <option value="">Non so</option>
+                                <option value="@ModalitaLavoro.InSede">In sede</option>
+                                <option value="@ModalitaLavoro.Ibrido">Ibrido</option>
+                                <option value="@ModalitaLavoro.Remoto">Remoto</option>
+                            </InputSelect>
+                        </div>
+
+                        <div class="col-md-3">
+                            <label class="form-label">Km da casa</label>
+                            <InputNumber class="form-control" @bind-Value="form.DistanzaKm" min="0" />
+                        </div>
+                    </div>
+
+                    <h6 class="text-body-secondary">Soldi e condizioni</h6>
+                    <div class="row g-3 mb-4">
+                        <div class="col-md-6">
+                            <label class="form-label">Range dell'annuncio (€)</label>
+                            <div class="input-group">
+                                <InputImportoFacoltativo class="form-control" @bind-Value="form.RalAnnuncioMin" placeholder="da" />
+                                <span class="input-group-text">–</span>
+                                <InputImportoFacoltativo class="form-control" @bind-Value="form.RalAnnuncioMax" placeholder="a" />
+                            </div>
+                        </div>
+
+                        <div class="col-md-3">
+                            <label class="form-label">RAL che hai indicato</label>
+                            <InputImportoFacoltativo class="form-control" @bind-Value="form.RalIndicata" />
+                        </div>
+
+                        <div class="col-md-3">
+                            <label class="form-label">RAL proposta</label>
+                            <InputImportoFacoltativo class="form-control" @bind-Value="form.RalProposta" />
+                        </div>
+
+                        @if (RalAltri.Count > 0 || SottoAnnuncio)
+                        {
+                            <div class="col-12 small">
+                                @if (RalAltri.Count > 0)
+                                {
+                                    <div class="@(RalDiversa ? "text-warning" : "text-body-secondary")">
+                                        <span class="bi @(RalDiversa ? "bi-exclamation-triangle" : "bi-info-circle")"></span>
+                                        Agli altri hai indicato: @string.Join(" · ", RalAltri.Select(r => $"{Euro(r.Ral)} ({r.Azienda})")).
+                                        @if (RalDiversa)
+                                        {
+                                            <span>Tienila coerente.</span>
+                                        }
+                                    </div>
+                                }
+
+                                @if (SottoAnnuncio)
+                                {
+                                    <div class="text-warning">
+                                        <span class="bi bi-exclamation-triangle"></span>
+                                        L'annuncio parte da @Euro(form.RalAnnuncioMin!.Value): non scendere sotto il range.
+                                    </div>
+                                }
+                            </div>
+                        }
+
+                        <div class="col-12">
+                            <label class="form-label">Condizioni</label>
+                            <InputTextArea class="form-control" rows="2" @bind-Value="form.Condizioni"
+                                           placeholder="Contratto, CCNL, buoni pasto, polizza sanitaria, benefit..." />
+                        </div>
+                    </div>
+
+                    <h6 class="text-body-secondary">L'annuncio</h6>
+                    <div class="row g-3 mb-4">
+                        <div class="col-12">
+                            <label class="form-label">Link</label>
+                            <InputText class="form-control" @bind-Value="form.LinkOfferta" placeholder="https://..." />
+                        </div>
+
+                        <div class="col-12">
+                            <label class="form-label">Testo dell'annuncio</label>
+                            <InputTextArea class="form-control" rows="5" @bind-Value="form.TestoAnnuncio"
+                                           placeholder="Incollalo qui: gli annunci online spariscono." />
+                        </div>
+                    </div>
+
+                    <label class="form-label">Note</label>
+                    <InputTextArea class="form-control" rows="3" @bind-Value="form.Note" />
+
+                    @if (form.Id == 0)
+                    {
+                        <div class="form-text">
+                            Telefonate, email e colloqui vanno nel diario della scheda, con data e persona.
+                        </div>
+                    }
+                </div>
+
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" @onclick="OnChiudi" disabled="@salvataggio">Annulla</button>
+                    <button type="submit" class="btn btn-primary" disabled="@salvataggio">Salva</button>
+                </div>
+
+            </EditForm>
+        </div>
+    </div>
+</div>
+
+@code {
+    /// <summary>
+    /// Dati iniziali: Id 0 per una nuova candidatura.
+    /// </summary>
+    [Parameter, EditorRequired]
+    public CandidaturaRequest Candidatura { get; set; } = new();
+
+    [Parameter]
+    public EventCallback OnChiudi { get; set; }
+
+    [Parameter]
+    public EventCallback OnSalvata { get; set; }
+
+    private static readonly CultureInfo Italiano = CultureInfo.GetCultureInfo("it-IT");
+
+    private CandidaturaRequest form = new();
+    private List<CandidaturaDto> altre = [];
+    private List<string> errori = [];
+    private bool salvataggio;
+
+    protected override async Task OnInitializedAsync()
+    {
+        // Copia: annullando, i dati di partenza restano com'erano.
+        form = Candidatura.Copia();
+
+        try
+        {
+            altre = (await Api.GetTutteAsync()).Where(c => c.Id != form.Id).ToList();
+        }
+        catch (Exception e) when (ErroriApi.Previsto(e))
+        {
+            // Senza elenco niente avvisi: il modulo funziona lo stesso.
+        }
+    }
+
+    private static bool Uguali(string? a, string? b) =>
+        !string.IsNullOrWhiteSpace(a) && !string.IsNullOrWhiteSpace(b)
+        && string.Equals(a.Trim(), b.Trim(), StringComparison.OrdinalIgnoreCase);
+
+    private List<CandidaturaDto> StessaAzienda => altre.Where(c => Uguali(c.Azienda, form.Azienda)).ToList();
+
+    private List<CandidaturaDto> StessoCliente =>
+        altre.Where(c => !StatiCandidatura.Conclusa(c.Stato) && Uguali(c.ClienteFinale, form.ClienteFinale)).ToList();
+
+    /// <summary>
+    /// RAL indicate nelle altre candidature, dalla più recente.
+    /// </summary>
+    private List<(decimal Ral, string Azienda)> RalAltri =>
+        altre.Where(c => c.RalIndicata is not null)
+            .OrderByDescending(c => c.DataCandidatura)
+            .Select(c => (c.RalIndicata!.Value, c.Azienda))
+            .Take(4)
+            .ToList();
+
+    private bool RalDiversa =>
+        form.RalIndicata is { } ral && RalAltri.Count > 0 && RalAltri.All(r => r.Ral != ral);
+
+    private bool SottoAnnuncio =>
+        form.RalIndicata is { } ral && form.RalAnnuncioMin is { } minimo && ral < minimo;
+
+    private static string Euro(decimal importo) => importo.ToString("N0", Italiano) + " €";
+
+    private async Task SalvaAsync()
+    {
+        errori = [];
+        salvataggio = true;
+
+        try
+        {
+            var esito = form.Id > 0
+                ? await Api.ModificaAsync(form)
+                : await Api.CreaAsync(form);
+
+            if (esito.Successo)
+                await OnSalvata.InvokeAsync();
+            else
+                errori = esito.Errori ?? ["I dati inseriti non sono validi."];
+        }
+        catch (Exception ex) when (ErroriApi.Previsto(ex))
+        {
+            errori = [$"Salvataggio non riuscito: {ex.Message}"];
+        }
+        finally
+        {
+            salvataggio = false;
+        }
+    }
+}

@@ -1,0 +1,15 @@
+@* Elenco degli errori di validazione restituiti dall'API, in cima a un form. *@
+@if (Elenco is { Count: > 0 })
+{
+    <div class="alert alert-danger">
+        @foreach (var e in Elenco)
+        {
+            <div>@e</div>
+        }
+    </div>
+}
+
+@code {
+    [Parameter]
+    public List<string>? Elenco { get; set; }
+}

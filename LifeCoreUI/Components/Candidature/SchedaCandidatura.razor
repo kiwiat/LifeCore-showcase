@@ -1,0 +1,652 @@
+@page "/candidature/{Id:int}"
+
+@using System.Globalization
+@using LifeCore.Domain.Entities
+@using LifeCore.Features.Candidature.Queries
+@using LifeCoreUI.Models.Candidature
+@using LifeCoreUI.Services
+@using Microsoft.AspNetCore.Authorization
+@attribute [Authorize(Roles = "Admin")]
+@inject CandidaturaApiClient Api
+
+<PageTitle>@(scheda?.Candidatura.Azienda ?? "Candidatura")</PageTitle>
+
+<a href="/candidature" class="text-decoration-none small"><span class="bi bi-arrow-left"></span> Candidature</a>
+
+@if (errore is not null)
+{
+    <div class="alert alert-danger mt-3">@errore</div>
+}
+
+@if (scheda is null)
+{
+    @if (!nonTrovata)
+    {
+        <p class="mt-3">Caricamento...</p>
+    }
+    else
+    {
+        <div class="text-center text-body-secondary py-5">
+            <div class="fs-1 bi bi-question-circle"></div>
+            <p>Questa candidatura non esiste più.</p>
+        </div>
+    }
+}
+else
+{
+    var c = scheda.Candidatura;
+    var stessoCliente = scheda.StessoCliente ?? [];
+    var stessaAzienda = scheda.StessaAzienda ?? [];
+    var altreInCorso = scheda.AltreInCorso ?? [];
+    var domande = scheda.Domande ?? [];
+
+    @* Intestazione *@
+    <div class="d-flex justify-content-between align-items-start flex-wrap gap-3 mt-2 mb-3">
+        <div>
+            <h1 class="mb-1">@c.Azienda</h1>
+            <div class="fs-5 text-body-secondary">
+                @c.Ruolo
+                @if (c.ClienteFinale is not null)
+                {
+                    <span> presso <strong class="text-body">@c.ClienteFinale</strong></span>
+                }
+            </div>
+
+            <div class="d-flex align-items-center gap-2 mt-2 flex-wrap">
+                <div class="dropdown">
+                    <button class="btn btn-sm p-0 border-0" title="Cambia stato" @onclick="() => menuStato = !menuStato">
+                        <StatoCandidaturaBadge Stato="c.Stato" /> <span class="bi bi-chevron-down small"></span>
+                    </button>
+
+                    @if (menuStato)
+                    {
+                        <ul class="dropdown-menu show">
+                            @foreach (var stato in StatiCandidatura.Ordine)
+                            {
+                                <li>
+                                    <button class="dropdown-item @(stato == c.Stato ? "active" : "")"
+                                            @onclick="() => CambiaStatoAsync(stato)">
+                                        @StatiCandidatura.Nome(stato)
+                                    </button>
+                                </li>
+                            }
+                        </ul>
+                    }
+                </div>
+
+                @if (c.Priorita is { } priorita)
+                {
+                    <span class="text-warning" title="Priorità @priorita su 5">
+                        @for (var i = 1; i <= 5; i++)
+                        {
+                            <span class="bi @(i <= priorita ? "bi-star-fill" : "bi-star")"></span>
+                        }
+                    </span>
+                }
+
+                @if (c.DaAvvisare)
+                {
+                    <span class="badge text-bg-light border" title="Da avvisare se firmi altrove">
+                        <span class="bi bi-bell"></span> da avvisare
+                    </span>
+                }
+            </div>
+        </div>
+
+        <div class="d-flex gap-2">
+            @if (LinkSicuro.Http(c.LinkOfferta) is { } link)
+            {
+                <a href="@link" target="_blank" rel="noopener noreferrer" class="btn btn-outline-secondary">
+                    <span class="bi bi-box-arrow-up-right"></span> Annuncio
+                </a>
+            }
+
+            <button class="btn btn-outline-primary" @onclick="ApriModifica">
+                <span class="bi bi-pencil"></span> Modifica
+            </button>
+        </div>
+    </div>
+
+    @* Avvisi: le tue regole, controllate dall'app. *@
+    @if (stessoCliente.Count > 0)
+    {
+        <div class="alert alert-danger d-flex gap-2">
+            <span class="bi bi-exclamation-octagon fs-5"></span>
+            <div>
+                <strong>Doppia candidatura:</strong> @c.ClienteFinale è già seguito da
+                @foreach (var (altra, i) in stessoCliente.Select((a, i) => (a, i)))
+                {
+                    @(i > 0 ? ", " : "")<a href="/candidature/@altra.Id" class="alert-link">@altra.Azienda</a>
+                    <span> (@StatiCandidatura.Nome(altra.Stato))</span>
+                }.
+                Non far mandare il CV due volte allo stesso cliente.
+            </div>
+        </div>
+    }
+
+    @if (stessaAzienda.Count > 0)
+    {
+        <div class="alert alert-info d-flex gap-2 py-2">
+            <span class="bi bi-info-circle"></span>
+            <div>
+                Con @c.Azienda hai anche:
+                @foreach (var (altra, i) in stessaAzienda.Select((a, i) => (a, i)))
+                {
+                    @(i > 0 ? ", " : "")<a href="/candidature/@altra.Id" class="alert-link">@altra.Ruolo</a>
+                    <span> (@StatiCandidatura.Nome(altra.Stato))</span>
+                }.
+            </div>
+        </div>
+    }
+
+    @if (c.Stato is StatoCandidatura.Offerta or StatoCandidatura.Accettata && altreInCorso.Count > 0)
+    {
+        <div class="alert alert-warning">
+            <div class="fw-semibold mb-1">
+                <span class="bi bi-envelope-paper"></span>
+                @(c.Stato == StatoCandidatura.Accettata ? "Hai accettato: avvisa con cortesia gli altri." : "Prima di firmare, ricordati di chi avvisare.")
+            </div>
+            <ul class="mb-0">
+                @foreach (var altra in altreInCorso)
+                {
+                    <li>
+                        <a href="/candidature/@altra.Id" class="alert-link">@altra.Azienda</a> – @altra.Ruolo
+                        (@StatiCandidatura.Nome(altra.Stato))@(altra.Referente is null ? "" : $", {altra.Referente}")
+                        @if (altra.DaAvvisare)
+                        {
+                            <span class="badge text-bg-warning ms-1">da avvisare</span>
+                        }
+                    </li>
+                }
+            </ul>
+        </div>
+    }
+
+    @* In breve *@
+    <div class="row g-3 mb-4">
+        <div class="col-6 col-lg-3">
+            <div class="card h-100">
+                <div class="card-body">
+                    <div class="text-body-secondary small"><span class="bi bi-diagram-3"></span> Rapporto</div>
+                    <div class="fw-semibold">@(c.Tipo is { } rapporto ? StatiCandidatura.Nome(rapporto) : "Non indicato")</div>
+                    <div class="small text-body-secondary">
+                        @(c.Agenzia is null ? c.Portale : $"{c.Agenzia} · {c.Portale}")
+                    </div>
+                    @if (c.Referente is not null)
+                    {
+                        <div class="small"><span class="bi bi-person"></span> @c.Referente</div>
+                    }
+                </div>
+            </div>
+        </div>
+
+        <div class="col-6 col-lg-3">
+            <div class="card h-100">
+                <div class="card-body">
+                    <div class="text-body-secondary small"><span class="bi bi-geo-alt"></span> Dove</div>
+                    <div class="fw-semibold">@(c.Sede ?? "—")</div>
+                    <div class="small text-body-secondary">
+                        @(c.Modalita is { } m ? Candidature.NomeModalita(m) : "Modalità non indicata")
+                    </div>
+                    @if (c.DistanzaKm is { } km)
+                    {
+                        <div class="small"><span class="bi bi-car-front"></span> @km km da casa</div>
+                    }
+                </div>
+            </div>
+        </div>
+
+        <div class="col-6 col-lg-3">
+            <div class="card h-100">
+                <div class="card-body">
+                    <div class="text-body-secondary small d-flex justify-content-between">
+                        <span><span class="bi bi-cash-coin"></span> RAL</span>
+                        <OcchioImporti />
+                    </div>
+                    <div class="fw-semibold importo-privato">@Ral(c.RalProposta) <span class="small fw-normal text-body-secondary">proposta</span></div>
+                    <div class="small text-body-secondary importo-privato">@Ral(c.RalIndicata) indicata da te</div>
+                    @if (c.RalAnnuncioMin is not null || c.RalAnnuncioMax is not null)
+                    {
+                        <div class="small text-body-secondary importo-privato">
+                            Annuncio @Ral(c.RalAnnuncioMin) – @Ral(c.RalAnnuncioMax)
+                        </div>
+                    }
+                </div>
+            </div>
+        </div>
+
+        <div class="col-6 col-lg-3">
+            <div class="card h-100">
+                <div class="card-body">
+                    <div class="text-body-secondary small"><span class="bi bi-calendar-event"></span> Tempi</div>
+                    <div class="fw-semibold">Dal @c.DataCandidatura.ToString("dd/MM/yyyy")</div>
+                    <div class="small text-body-secondary">
+                        @(c.UltimoEvento is { } ultimo ? $"Ultima novità {Candidature.Quando(ultimo)}" : "Nessuna novità")
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="row g-4">
+        @* Diario *@
+        <div class="col-lg-7">
+            <h2 class="h5">Diario</h2>
+
+            <div class="card mb-4">
+                <div class="card-body">
+                    @if (erroriEvento.Count > 0)
+                    {
+                        <div class="alert alert-danger py-2">@string.Join(" ", erroriEvento)</div>
+                    }
+
+                    <div class="btn-group btn-group-sm flex-wrap mb-2" role="group">
+                        @foreach (var tipo in TipiInseribili)
+                        {
+                            <button type="button" class="btn @(tipoEvento == tipo ? "btn-primary" : "btn-outline-primary")"
+                                    @onclick="() => tipoEvento = tipo">
+                                <span class="bi @Icona(tipo)"></span> @NomeTipo(tipo)
+                            </button>
+                        }
+                    </div>
+
+                    <div class="row g-2 mb-2">
+                        <div class="col-sm-6">
+                            <input class="form-control form-control-sm" placeholder="Con chi (facoltativo)"
+                                   list="persone-candidatura" @bind="personaEvento" />
+                            <datalist id="persone-candidatura">
+                                @foreach (var persona in Persone)
+                                {
+                                    <option value="@persona"></option>
+                                }
+                            </datalist>
+                        </div>
+
+                        <div class="col-sm-6">
+                            <input type="datetime-local" class="form-control form-control-sm"
+                                   @bind="dataEvento" @bind:format="yyyy-MM-ddTHH:mm" />
+                        </div>
+                    </div>
+
+                    <textarea class="form-control mb-2" rows="3" placeholder="@SuggerimentoTesto(tipoEvento)"
+                              @bind="testoEvento" @bind:event="oninput"></textarea>
+
+                    <div class="d-flex justify-content-end">
+                        <button class="btn btn-primary btn-sm" disabled="@(salvataggioEvento || string.IsNullOrWhiteSpace(testoEvento))"
+                                @onclick="AggiungiEventoAsync">
+                            <span class="bi bi-plus-lg"></span> Aggiungi al diario
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            @if (scheda.Eventi.Count == 0)
+            {
+                <p class="text-body-secondary">Ancora niente: scrivi qui telefonate, email e colloqui, con quello che ti hanno detto.</p>
+            }
+            else
+            {
+                <ul class="diario">
+                    @foreach (var e in scheda.Eventi)
+                    {
+                        <li>
+                            <span class="diario-icona @ColoreIcona(e.Tipo)"><span class="bi @Icona(e.Tipo)"></span></span>
+
+                            <div class="d-flex justify-content-between align-items-start gap-2">
+                                <div class="small text-body-secondary">
+                                    <strong class="text-body">@NomeTipo(e.Tipo)</strong>
+                                    @if (e.Persona is not null)
+                                    {
+                                        <span> con @e.Persona</span>
+                                    }
+                                    · @e.Data.ToString("ddd d MMM yyyy, HH:mm", Italiano)
+                                </div>
+
+                                @if (e.Tipo != TipoEventoCandidatura.CambioStato)
+                                {
+                                    <button class="btn btn-sm btn-link text-body-secondary p-0" title="Elimina questa voce"
+                                            @onclick="() => EliminaEventoAsync(e.Id)">
+                                        <span class="bi bi-trash"></span>
+                                    </button>
+                                }
+                            </div>
+
+                            <div style="white-space: pre-wrap; overflow-wrap: anywhere;">@e.Testo</div>
+                        </li>
+                    }
+                </ul>
+            }
+        </div>
+
+        @* Da chiarire, condizioni, note e annuncio *@
+        <div class="col-lg-5">
+            <h2 class="h5">
+                Da chiarire
+                @if (c.DomandeAperte > 0)
+                {
+                    <span class="badge text-bg-warning ms-1">@c.DomandeAperte</span>
+                }
+            </h2>
+            <div class="card mb-4">
+                <div class="card-body">
+                    @foreach (var d in domande)
+                    {
+                        <div class="d-flex gap-2 align-items-start mb-2">
+                            <input class="form-check-input mt-1" type="checkbox" checked="@d.Chiarita"
+                                   title="@(d.Chiarita ? "Segna come ancora da chiarire" : "Segna come chiarita")"
+                                   @onchange="() => SegnaDomandaAsync(d, !d.Chiarita, d.Risposta)" />
+
+                            <div class="flex-grow-1">
+                                <div class="@(d.Chiarita ? "text-decoration-line-through text-body-secondary" : "")">@d.Testo</div>
+
+                                @if (d.Chiarita)
+                                {
+                                    @if (rispostaInModifica == d.Id)
+                                    {
+                                        <div class="input-group input-group-sm mt-1">
+                                            <input class="form-control" placeholder="Cosa ti hanno risposto" @bind="testoRisposta" />
+                                            <button class="btn btn-outline-primary" @onclick="() => SegnaDomandaAsync(d, true, testoRisposta)">Salva</button>
+                                        </div>
+                                    }
+                                    else if (d.Risposta is not null)
+                                    {
+                                        <div class="small">
+                                            <span class="bi bi-reply"></span> @d.Risposta
+                                            <button class="btn btn-link btn-sm p-0 ms-1" @onclick="() => ApriRisposta(d)">modifica</button>
+                                        </div>
+                                    }
+                                    else
+                                    {
+                                        <button class="btn btn-link btn-sm p-0" @onclick="() => ApriRisposta(d)">Aggiungi la risposta</button>
+                                    }
+                                }
+                            </div>
+
+                            <button class="btn btn-sm btn-link text-body-secondary p-0" title="Elimina" @onclick="() => EliminaDomandaAsync(d.Id)">
+                                <span class="bi bi-x-lg"></span>
+                            </button>
+                        </div>
+                    }
+
+                    <div class="input-group input-group-sm">
+                        <input class="form-control" placeholder="Contratto indeterminato? Modalità di lavoro?"
+                               @bind="nuovaDomanda" @bind:event="oninput" @onkeyup="DomandaConInvioAsync" />
+                        <button class="btn btn-outline-primary" disabled="@string.IsNullOrWhiteSpace(nuovaDomanda)" @onclick="AggiungiDomandaAsync">
+                            <span class="bi bi-plus-lg"></span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            @if (c.Condizioni is not null)
+            {
+                <h2 class="h5">Condizioni</h2>
+                <div class="card mb-4">
+                    <div class="card-body" style="white-space: pre-wrap; overflow-wrap: anywhere;">@c.Condizioni</div>
+                </div>
+            }
+
+            <h2 class="h5">Note</h2>
+            <div class="card mb-4">
+                <div class="card-body" style="white-space: pre-wrap; overflow-wrap: anywhere;">@(c.Note ?? "Nessuna nota.")</div>
+            </div>
+
+            <h2 class="h5">Annuncio</h2>
+            <div class="card">
+                <div class="card-body">
+                    @if (string.IsNullOrWhiteSpace(scheda.TestoAnnuncio))
+                    {
+                        <p class="text-body-secondary mb-0">
+                            Non salvato. Incollalo da <em>Modifica</em>: gli annunci online spariscono.
+                        </p>
+                    }
+                    else
+                    {
+                        <div style="white-space: pre-wrap; overflow-wrap: anywhere; @(annuncioIntero ? "" : "max-height: 16rem; overflow: hidden;")">@scheda.TestoAnnuncio</div>
+
+                        @if (scheda.TestoAnnuncio.Length > 600)
+                        {
+                            <button class="btn btn-link btn-sm p-0 mt-2" @onclick="() => annuncioIntero = !annuncioIntero">
+                                @(annuncioIntero ? "Mostra meno" : "Mostra tutto")
+                            </button>
+                        }
+                    }
+                </div>
+            </div>
+        </div>
+    </div>
+
+    @if (modifica is not null)
+    {
+        <CandidaturaFormModal Candidatura="modifica"
+                              OnChiudi="() => modifica = null"
+                              OnSalvata="ModificaSalvataAsync" />
+    }
+}
+
+@code {
+    [Parameter]
+    public int Id { get; set; }
+
+    private static readonly CultureInfo Italiano = CultureInfo.GetCultureInfo("it-IT");
+
+    private static readonly TipoEventoCandidatura[] TipiInseribili =
+    [
+        TipoEventoCandidatura.Telefonata,
+        TipoEventoCandidatura.Email,
+        TipoEventoCandidatura.Messaggio,
+        TipoEventoCandidatura.Colloquio,
+        TipoEventoCandidatura.Nota
+    ];
+
+    private CandidaturaDettaglioDto? scheda;
+    private bool nonTrovata;
+    private string? errore;
+
+    private bool menuStato;
+    private bool annuncioIntero;
+    private CandidaturaRequest? modifica;
+
+    private TipoEventoCandidatura tipoEvento = TipoEventoCandidatura.Telefonata;
+    private string? personaEvento;
+    private DateTime dataEvento = DateTime.Now;
+    private string testoEvento = "";
+    private bool salvataggioEvento;
+    private List<string> erroriEvento = [];
+
+    private string nuovaDomanda = "";
+    private int? rispostaInModifica;
+    private string? testoRisposta;
+
+    /// <summary>
+    /// Persone già nel diario, più il referente, proposte mentre si scrive "Con chi".
+    /// </summary>
+    private IEnumerable<string> Persone =>
+        (scheda?.Eventi.Select(e => e.Persona) ?? [])
+        .Append(scheda?.Candidatura.Referente)
+        .OfType<string>()
+        .Distinct(StringComparer.OrdinalIgnoreCase);
+
+    protected override Task OnParametersSetAsync() => CaricaAsync();
+
+    private async Task CaricaAsync()
+    {
+        try
+        {
+            scheda = await Api.GetAsync(Id);
+            nonTrovata = scheda is null;
+        }
+        catch (Exception ex) when (ErroriApi.Previsto(ex))
+        {
+            errore = $"Impossibile contattare l'API: {ex.Message}";
+        }
+    }
+
+    private void ApriModifica()
+    {
+        errore = null;
+        modifica = CandidaturaRequest.Da(scheda!.Candidatura, scheda.TestoAnnuncio);
+    }
+
+    private async Task ModificaSalvataAsync()
+    {
+        modifica = null;
+        await CaricaAsync();
+    }
+
+    /// <summary>
+    /// Cambio rapido dello stato: l'API lo registra nel diario.
+    /// </summary>
+    private async Task CambiaStatoAsync(StatoCandidatura stato)
+    {
+        menuStato = false;
+
+        if (scheda is null || stato == scheda.Candidatura.Stato)
+            return;
+
+        try
+        {
+            var richiesta = CandidaturaRequest.Da(scheda.Candidatura, scheda.TestoAnnuncio);
+            richiesta.Stato = stato;
+
+            var esito = await Api.ModificaAsync(richiesta);
+
+            if (!esito.Successo)
+                errore = string.Join(" ", esito.Errori ?? ["Cambio di stato non riuscito."]);
+
+            await CaricaAsync();
+        }
+        catch (Exception ex) when (ErroriApi.Previsto(ex))
+        {
+            errore = $"Cambio di stato non riuscito: {ex.Message}";
+        }
+    }
+
+    private async Task AggiungiEventoAsync()
+    {
+        erroriEvento = [];
+        salvataggioEvento = true;
+
+        try
+        {
+            var esito = await Api.AggiungiEventoAsync(Id, dataEvento, tipoEvento, personaEvento, testoEvento);
+
+            if (esito.Successo)
+            {
+                // La persona resta: spesso si scrivono più voci con lo stesso recruiter.
+                testoEvento = "";
+                dataEvento = DateTime.Now;
+                await CaricaAsync();
+            }
+            else
+            {
+                erroriEvento = esito.Errori ?? ["La voce non è valida."];
+            }
+        }
+        catch (Exception ex) when (ErroriApi.Previsto(ex))
+        {
+            erroriEvento = [$"Salvataggio non riuscito: {ex.Message}"];
+        }
+        finally
+        {
+            salvataggioEvento = false;
+        }
+    }
+
+    private async Task EliminaEventoAsync(int eventoId)
+    {
+        await EseguiAsync(() => Api.EliminaEventoAsync(eventoId), "Eliminazione non riuscita");
+    }
+
+    private async Task DomandaConInvioAsync(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter" && !string.IsNullOrWhiteSpace(nuovaDomanda))
+            await AggiungiDomandaAsync();
+    }
+
+    private async Task AggiungiDomandaAsync()
+    {
+        var testo = nuovaDomanda;
+        nuovaDomanda = "";
+
+        await EseguiAsync(async () => (await Api.AggiungiDomandaAsync(Id, testo)).Successo, "Domanda non salvata");
+    }
+
+    private void ApriRisposta(DomandaCandidaturaDto domanda)
+    {
+        rispostaInModifica = domanda.Id;
+        testoRisposta = domanda.Risposta;
+    }
+
+    private async Task SegnaDomandaAsync(DomandaCandidaturaDto domanda, bool chiarita, string? risposta)
+    {
+        rispostaInModifica = chiarita && risposta is null && !domanda.Chiarita ? domanda.Id : null;
+        testoRisposta = null;
+
+        await EseguiAsync(async () => (await Api.AggiornaDomandaAsync(domanda.Id, chiarita, risposta)).Successo, "Domanda non aggiornata");
+    }
+
+    private async Task EliminaDomandaAsync(int domandaId)
+    {
+        await EseguiAsync(() => Api.EliminaDomandaAsync(domandaId), "Eliminazione non riuscita");
+    }
+
+    /// <summary>
+    /// Esegue una modifica piccola (diario, domande) e ricarica la scheda.
+    /// </summary>
+    private async Task EseguiAsync(Func<Task<bool>> azione, string messaggioErrore)
+    {
+        errore = null;
+
+        try
+        {
+            if (!await azione())
+                errore = $"{messaggioErrore}: dati non validi o non più presenti.";
+
+            await CaricaAsync();
+        }
+        catch (Exception ex) when (ErroriApi.Previsto(ex))
+        {
+            errore = $"{messaggioErrore}: {ex.Message}";
+        }
+    }
+
+    private static string Ral(decimal? ral) => ral is { } valore ? valore.ToString("N0", Italiano) + " €" : "—";
+
+    private static string NomeTipo(TipoEventoCandidatura tipo) => tipo switch
+    {
+        TipoEventoCandidatura.Nota => "Nota",
+        TipoEventoCandidatura.Telefonata => "Telefonata",
+        TipoEventoCandidatura.Email => "Email",
+        TipoEventoCandidatura.Messaggio => "Messaggio",
+        TipoEventoCandidatura.Colloquio => "Colloquio",
+        TipoEventoCandidatura.CambioStato => "Stato",
+        _ => tipo.ToString()
+    };
+
+    private static string Icona(TipoEventoCandidatura tipo) => tipo switch
+    {
+        TipoEventoCandidatura.Telefonata => "bi-telephone",
+        TipoEventoCandidatura.Email => "bi-envelope",
+        TipoEventoCandidatura.Messaggio => "bi-chat-dots",
+        TipoEventoCandidatura.Colloquio => "bi-people",
+        TipoEventoCandidatura.CambioStato => "bi-arrow-repeat",
+        _ => "bi-sticky"
+    };
+
+    private static string ColoreIcona(TipoEventoCandidatura tipo) => tipo switch
+    {
+        TipoEventoCandidatura.Colloquio => "text-warning border-warning",
+        TipoEventoCandidatura.CambioStato => "text-body-secondary",
+        _ => "text-primary border-primary"
+    };
+
+    private static string SuggerimentoTesto(TipoEventoCandidatura tipo) => tipo switch
+    {
+        TipoEventoCandidatura.Telefonata => "Cosa vi siete detti: RAL, tempi, prossimi passi...",
+        TipoEventoCandidatura.Email => "Il succo della mail: richieste, date, documenti da mandare...",
+        TipoEventoCandidatura.Messaggio => "LinkedIn, WhatsApp...: cosa ti hanno scritto.",
+        TipoEventoCandidatura.Colloquio => "Con chi, che domande, come è andato, cosa hanno detto dopo...",
+        _ => "Una nota da ricordare."
+    };
+}

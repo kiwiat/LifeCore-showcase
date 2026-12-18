@@ -1,0 +1,162 @@
+@page "/health"
+
+@using LifeCoreUI.Services
+
+@inject HealthApiClient HealthApiClient
+@using Microsoft.AspNetCore.Authorization
+@attribute [Authorize(Roles = "Admin")]
+<PageTitle>Platform Health</PageTitle>
+
+<div class="health-page">
+
+    <div class="health-header">
+        <div>
+            <h1>Platform Health</h1>
+            <p>Stato dei principali componenti di LifeCore.</p>
+        </div>
+
+        <button
+            class="health-refresh-button"
+            @onclick="LoadHealthAsync"
+            disabled="@_loading">
+            @( _loading ? "Aggiornamento..." : "↻ Aggiorna" )
+        </button>
+    </div>
+
+    @if (_error is not null)
+    {
+        <div class="health-error">
+            <strong>Errore</strong>
+            <span>@_error</span>
+        </div>
+    }
+    else if (_loading)
+    {
+        <div class="health-loading">
+            Caricamento stato piattaforma...
+        </div>
+    }
+    else if (_health is not null)
+    {
+        <div class="health-summary">
+            <span class="health-summary-label">
+                Stato complessivo
+            </span>
+
+            <span class="@GetStatusClass(_health.Status)">
+                <span class="health-status-dot"></span>
+                @_health.Status.ToUpperInvariant()
+            </span>
+        </div>
+
+        <div class="health-cards">
+            @foreach (var check in _health.Checks)
+            {
+                <div class="health-card">
+
+                    <div class="health-card-header">
+                        <h2>@FormatName(check.Key)</h2>
+
+                        <span class="@GetStatusClass(check.Value.Status)">
+                            <span class="health-status-dot"></span>
+                            @check.Value.Status
+                        </span>
+                    </div>
+
+                    <div class="health-card-duration">
+                        @check.Value.DurationMs.ToString("F2") ms
+                    </div>
+
+                    <p>
+                        @check.Value.Description
+                    </p>
+
+                </div>
+            }
+        </div>
+
+        <div class="health-details">
+
+            <h2>Dettagli</h2>
+
+            @foreach (var check in _health.Checks)
+            {
+                <div class="health-detail-row">
+
+                    <div class="health-detail-name">
+                        <span class="@GetStatusClass(check.Value.Status)">
+                            <span class="health-status-dot"></span>
+                        </span>
+
+                        <strong>
+                            @FormatName(check.Key)
+                        </strong>
+                    </div>
+
+                    <div class="health-detail-description">
+                        @check.Value.Description
+                    </div>
+
+                    <div class="health-detail-duration">
+                        @check.Value.DurationMs.ToString("F2") ms
+                    </div>
+
+                </div>
+            }
+
+        </div>
+    }
+</div>
+
+@code {
+
+    private HealthStatusDto? _health;
+    private bool _loading = true;
+    private string? _error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadHealthAsync();
+    }
+
+    private async Task LoadHealthAsync()
+    {
+        _loading = true;
+        _error = null;
+
+        try
+        {
+            _health = await HealthApiClient.GetHealthAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private static string FormatName(string name)
+    {
+        return name switch
+        {
+            "database" => "Database",
+            "backgroundJobs" => "Background Jobs",
+            "backup" => "Backup",
+            _ => name
+        };
+    }
+
+    private static string GetStatusClass(string status)
+    {
+        return status.ToLowerInvariant() switch
+        {
+            "healthy" => "health-status healthy",
+            "degraded" => "health-status degraded",
+            "unhealthy" => "health-status unhealthy",
+            _ => "health-status"
+        };
+    }
+}

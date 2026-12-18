@@ -1,0 +1,717 @@
+@page "/ricorrenze"
+@using LifeCore.Features.Movimenti.Enums
+@using LifeCore.Features.Ricorrenze.Enums
+@using LifeCoreUI.Models.Movimenti
+@using LifeCoreUI.Services
+@using Microsoft.AspNetCore.Authorization
+@attribute [Authorize(Roles = "Admin")]
+@inject MovimentoApiClient Api
+
+<PageTitle>Ricorrenze</PageTitle>
+
+<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+    <h1 class="mb-0">Ricorrenze</h1>
+
+    <button class="btn btn-success" @onclick="ApriNuova">
+        <span class="bi bi-plus-lg"></span> Nuova ricorrenza
+    </button>
+</div>
+
+<p class="text-body-secondary">
+    Rate, stipendio, affitto, abbonamenti: li inserisci una volta e a ogni scadenza
+    il movimento viene registrato da solo, oppure proposto in <a href="movimenti">Movimenti</a>
+    da confermare. Le scadenze perse ad applicazione spenta vengono recuperate al riavvio.
+</p>
+
+@if (errore is not null)
+{
+    <div class="alert alert-danger">@errore</div>
+}
+
+@if (ricorrenze is null)
+{
+    <p>Caricamento...</p>
+}
+else if (ricorrenze.Count == 0)
+{
+    <p>Nessuna ricorrenza presente.</p>
+}
+else
+{
+    <div class="table-responsive">
+        <table class="table align-middle">
+            <thead>
+            <tr>
+                <th>Descrizione</th>
+                <th class="text-end">Importo</th>
+                <th>Quando</th>
+                <th>Avanzamento</th>
+                <th>Prossima</th>
+                <th>Modalità</th>
+                <th class="text-end"></th>
+            </tr>
+            </thead>
+
+            <tbody>
+            @foreach (var r in ricorrenze)
+            {
+                <tr class="@(r.Attiva ? "" : "text-body-secondary")">
+                    <td>
+                        @r.Descrizione
+                        <div class="small text-body-secondary">
+                            @r.Categoria
+                            @if (r.Tipo == TipoMovimento.Trasferimento)
+                            {
+                                <span>· @NomeConto(r.ContoId) <span class="bi bi-arrow-right"></span> @NomeConto(r.ContoDestinazioneId)</span>
+                            }
+                        </div>
+                    </td>
+
+                    <td class="text-end text-nowrap fw-semibold @(r.Tipo switch { TipoMovimento.Entrata => "text-success", TipoMovimento.Uscita => "text-danger", _ => "text-primary" })">
+                        @(r.Tipo switch { TipoMovimento.Entrata => "+", TipoMovimento.Uscita => "−", _ => "⇄ " })@Euro(r.Importo)
+                    </td>
+
+                    <td>@Quando(r.Frequenza, r.DataInizio)</td>
+
+                    <td class="text-nowrap">
+                        @if (r.NumeroOccorrenze.HasValue)
+                        {
+                            <span>@r.OccorrenzeGenerate / @r.NumeroOccorrenze</span>
+                            <div class="progress mt-1" style="height: 4px; min-width: 60px;">
+                                <div class="progress-bar" style="width: @(100 * r.OccorrenzeGenerate / r.NumeroOccorrenze.Value)%"></div>
+                            </div>
+                        }
+                        else
+                        {
+                            <span>@r.OccorrenzeGenerate registrate</span>
+
+                            @if (r.DataFine.HasValue)
+                            {
+                                <div class="small">fino al @r.DataFine.Value.ToString("dd/MM/yyyy")</div>
+                            }
+                        }
+                    </td>
+
+                    <td class="text-nowrap">
+                        @if (r.Attiva && r.ProssimaData.HasValue)
+                        {
+                            @r.ProssimaData.Value.ToString("dd/MM/yyyy")
+                        }
+                        else
+                        {
+                            <span class="badge text-bg-secondary">Conclusa</span>
+                        }
+                    </td>
+
+                    <td>
+                        @if (r.Automatica)
+                        {
+                            <span class="badge text-bg-primary">Automatica</span>
+                        }
+                        else
+                        {
+                            <span class="badge text-bg-warning">Da confermare</span>
+                        }
+
+                        @if (r.ApplicaRoundUp)
+                        {
+                            <span class="badge text-bg-light border" title="I movimenti generati hanno il round-up">↑ round-up</span>
+                        }
+
+                        @if (r.ApplicaSaveback)
+                        {
+                            <span class="badge text-bg-light border" title="I movimenti generati hanno il saveback">+ saveback</span>
+                        }
+                    </td>
+
+                    <td class="text-end text-nowrap">
+                        <button class="btn btn-warning btn-sm" @onclick="() => ApriModifica(r)">
+                            Modifica
+                        </button>
+
+                        <button class="btn btn-danger btn-sm ms-1" @onclick="() => ricorrenzaDaEliminare = r">
+                            Elimina
+                        </button>
+                    </td>
+                </tr>
+            }
+            </tbody>
+        </table>
+    </div>
+}
+
+@* Form di creazione / modifica *@
+@if (mostraForm)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog modal-dialog-centered modal-lg">
+            <div class="modal-content">
+                <EditForm Model="form" OnValidSubmit="SalvaAsync">
+
+                    <div class="modal-header">
+                        <h5 class="modal-title">
+                            @(idModifica.HasValue ? "Modifica ricorrenza" : "Nuova ricorrenza")
+                        </h5>
+
+                        <button type="button" class="btn-close" @onclick="ChiudiForm"></button>
+                    </div>
+
+                    <div class="modal-body" style="max-height: 70vh; overflow-y: auto;">
+
+                        @if (erroriForm.Count > 0)
+                        {
+                            <div class="alert alert-danger">
+                                <ul class="mb-0">
+                                    @foreach (var messaggio in erroriForm)
+                                    {
+                                        <li>@messaggio</li>
+                                    }
+                                </ul>
+                            </div>
+                        }
+
+                        @if (idModifica.HasValue)
+                        {
+                            <div class="alert alert-info py-2">
+                                Le modifiche valgono solo per le prossime scadenze:
+                                i movimenti già registrati non cambiano.
+                            </div>
+                        }
+
+                        <div class="row g-3">
+
+                            <div class="col-12">
+                                <div class="btn-group w-100" role="group">
+                                    <button type="button"
+                                            disabled="@idModifica.HasValue"
+                                            class="btn @(form.Tipo == TipoMovimento.Entrata ? "btn-success" : "btn-outline-success")"
+                                            @onclick="() => CambiaTipo(TipoMovimento.Entrata)">
+                                        Entrata
+                                    </button>
+
+                                    <button type="button"
+                                            disabled="@idModifica.HasValue"
+                                            class="btn @(form.Tipo == TipoMovimento.Uscita ? "btn-danger" : "btn-outline-danger")"
+                                            @onclick="() => CambiaTipo(TipoMovimento.Uscita)">
+                                        Uscita
+                                    </button>
+
+                                    <button type="button"
+                                            disabled="@idModifica.HasValue"
+                                            class="btn @(form.Tipo == TipoMovimento.Trasferimento ? "btn-primary" : "btn-outline-primary")"
+                                            @onclick="() => CambiaTipo(TipoMovimento.Trasferimento)">
+                                        Trasferimento
+                                    </button>
+                                </div>
+                            </div>
+
+                            @if (form.Tipo == TipoMovimento.Trasferimento)
+                            {
+                                <div class="col-md-6">
+                                    <label class="form-label">Da</label>
+                                    <InputSelect class="form-select" disabled="@idModifica.HasValue" @bind-Value="form.ContoId">
+                                        @foreach (var c in conti)
+                                        {
+                                            <option value="@c.Id">@c.Nome</option>
+                                        }
+                                    </InputSelect>
+                                </div>
+
+                                <div class="col-md-6">
+                                    <label class="form-label">A</label>
+                                    <InputSelect class="form-select" disabled="@idModifica.HasValue" @bind-Value="form.ContoDestinazioneId">
+                                        @foreach (var c in conti.Where(c => c.Id != form.ContoId))
+                                        {
+                                            <option value="@c.Id">@c.Nome</option>
+                                        }
+                                    </InputSelect>
+                                </div>
+
+                                <div class="col-12 small text-body-secondary">
+                                    Per il PAC: dal conto al deposito ETF, ogni mese. Non è una spesa: sposta soldi tra i tuoi conti.
+                                </div>
+                            }
+
+                            <div class="col-md-8">
+                                <label class="form-label">Descrizione</label>
+                                <InputText class="form-control" placeholder="es. Rata lavatrice" @bind-Value="form.Descrizione" />
+                            </div>
+
+                            <div class="col-md-4">
+                                <label class="form-label">Importo (€)</label>
+                                @* Immediato: l'anteprima del round-up deve aggiornarsi mentre si scrive. *@
+                                <InputImporto class="form-control" @bind-Value="form.Importo" Immediato="true" />
+                            </div>
+
+                            <div class="col-md-6">
+                                <label class="form-label">Categoria</label>
+                                <InputSelect class="form-select" @bind-Value="form.CategoriaId">
+                                    @foreach (var c in categorie.Where(c => c.Tipo == form.Tipo))
+                                    {
+                                        <option value="@c.Id">@c.Nome</option>
+                                    }
+                                </InputSelect>
+                            </div>
+
+                            <div class="col-md-3">
+                                <label class="form-label">Frequenza</label>
+                                <InputSelect class="form-select" disabled="@idModifica.HasValue" @bind-Value="form.Frequenza">
+                                    <option value="@FrequenzaRicorrenza.Mensile">Mensile</option>
+                                    <option value="@FrequenzaRicorrenza.Annuale">Annuale</option>
+                                </InputSelect>
+                            </div>
+
+                            <div class="col-md-3">
+                                <label class="form-label">Prima scadenza</label>
+                                <InputDate class="form-control" disabled="@idModifica.HasValue" @bind-Value="form.DataInizio" />
+                            </div>
+
+                            <div class="col-12 small text-body-secondary mt-1">
+                                @Quando(form.Frequenza, form.DataInizio)
+                                @if (form.DataInizio.Day > 28 && form.Frequenza == FrequenzaRicorrenza.Mensile)
+                                {
+                                    <span>(nei mesi più corti l'ultimo giorno del mese)</span>
+                                }
+                            </div>
+
+                            <div class="col-12">
+                                <label class="form-label d-block">Fine</label>
+
+                                <div class="d-flex flex-wrap align-items-center gap-3">
+                                    <div class="form-check">
+                                        <input class="form-check-input" type="radio" id="fine-mai" name="fine"
+                                               checked="@(form.Fine == TipoFine.Mai)"
+                                               @onchange="() => form.Fine = TipoFine.Mai" />
+                                        <label class="form-check-label" for="fine-mai">Mai</label>
+                                    </div>
+
+                                    <div class="form-check d-flex align-items-center gap-2">
+                                        <input class="form-check-input" type="radio" id="fine-numero" name="fine"
+                                               checked="@(form.Fine == TipoFine.DopoNumero)"
+                                               @onchange="() => form.Fine = TipoFine.DopoNumero" />
+                                        <label class="form-check-label" for="fine-numero">Dopo</label>
+                                        <InputNumber class="form-control form-control-sm" style="width: 80px;"
+                                                     disabled="@(form.Fine != TipoFine.DopoNumero)"
+                                                     @bind-Value="form.NumeroOccorrenze" />
+                                        <span>scadenze</span>
+                                    </div>
+
+                                    <div class="form-check d-flex align-items-center gap-2">
+                                        <input class="form-check-input" type="radio" id="fine-data" name="fine"
+                                               checked="@(form.Fine == TipoFine.InData)"
+                                               @onchange="() => form.Fine = TipoFine.InData" />
+                                        <label class="form-check-label" for="fine-data">Il</label>
+                                        <InputDate class="form-control form-control-sm"
+                                                   disabled="@(form.Fine != TipoFine.InData)"
+                                                   @bind-Value="form.DataFine" />
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="col-12">
+                                <label class="form-label d-block">Quando arriva una scadenza</label>
+
+                                <div class="form-check">
+                                    <input class="form-check-input" type="radio" id="mod-auto" name="modalita"
+                                           checked="@(form.Automatica == true)"
+                                           @onchange="() => form.Automatica = true" />
+                                    <label class="form-check-label" for="mod-auto">
+                                        <strong>Registra automaticamente</strong>
+                                        <span class="text-body-secondary">— per importi fissi: rate, affitto</span>
+                                    </label>
+                                </div>
+
+                                <div class="form-check">
+                                    <input class="form-check-input" type="radio" id="mod-conferma" name="modalita"
+                                           checked="@(form.Automatica == false)"
+                                           @onchange="() => form.Automatica = false" />
+                                    <label class="form-check-label" for="mod-conferma">
+                                        <strong>Chiedimi conferma</strong>
+                                        <span class="text-body-secondary">— per importi che variano: stipendio, bollette</span>
+                                    </label>
+                                </div>
+                            </div>
+
+                            @if (form.Tipo == TipoMovimento.Uscita)
+                            {
+                                <div class="col-12">
+                                    <div class="form-check">
+                                        <InputCheckbox class="form-check-input" id="ric-roundup" @bind-Value="form.ApplicaRoundUp" />
+                                        <label class="form-check-label" for="ric-roundup">
+                                            Applica round-up
+                                            <span class="text-body-secondary">
+                                                — pagata con carta: +@Euro(LifeCore.Features.Movimenti.RoundUp.Calcola(form.Importo)) nel deposito a ogni scadenza
+                                            </span>
+                                        </label>
+                                    </div>
+
+                                    <div class="form-check">
+                                        <InputCheckbox class="form-check-input" id="ric-saveback" @bind-Value="form.ApplicaSaveback" />
+                                        <label class="form-check-label" for="ric-saveback">
+                                            Applica saveback
+                                            <span class="text-body-secondary">
+                                                — +@Euro(LifeCore.Features.Movimenti.Saveback.Calcola(form.Importo)) regalati nel deposito a ogni scadenza
+                                            </span>
+                                        </label>
+                                    </div>
+                                </div>
+                            }
+
+                            <div class="col-12">
+                                <label class="form-label">Note</label>
+                                <InputTextArea class="form-control" rows="2" @bind-Value="form.Note" />
+                            </div>
+
+                        </div>
+                    </div>
+
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-secondary" @onclick="ChiudiForm">
+                            Annulla
+                        </button>
+
+                        <button type="submit" class="btn btn-primary" disabled="@salvataggio">
+                            Salva
+                        </button>
+                    </div>
+
+                </EditForm>
+            </div>
+        </div>
+    </div>
+}
+
+@* Conferma eliminazione *@
+@if (ricorrenzaDaEliminare is not null)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+
+                <div class="modal-header">
+                    <h5 class="modal-title">Elimina ricorrenza</h5>
+                    <button type="button" class="btn-close" disabled="@eliminazioneInCorso" @onclick="() => ricorrenzaDaEliminare = null"></button>
+                </div>
+
+                <div class="modal-body">
+                    <p class="mb-2">
+                        Vuoi davvero eliminare <strong>@ricorrenzaDaEliminare.Descrizione</strong>?
+                    </p>
+
+                    <p class="mb-0 text-body-secondary">
+                        Non verranno più generate scadenze e le proposte in attesa spariranno.
+                        I movimenti già registrati restano.
+                    </p>
+                </div>
+
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" disabled="@eliminazioneInCorso" @onclick="() => ricorrenzaDaEliminare = null">
+                        Annulla
+                    </button>
+
+                    <button type="button" class="btn btn-danger" disabled="@eliminazioneInCorso" @onclick="ConfermaEliminazioneAsync">
+                        Elimina
+                    </button>
+                </div>
+
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+
+    private static readonly System.Globalization.CultureInfo Italiano = new("it-IT");
+
+    #region Stato della pagina
+
+    private List<RicorrenzaDto>? ricorrenze;
+    private List<CategoriaDto> categorie = [];
+    private List<SaldoContoDto> conti = [];
+
+    private string NomeConto(int? id) => conti.FirstOrDefault(c => c.Id == id)?.Nome ?? "—";
+    private string? errore;
+
+    private bool mostraForm;
+    private bool salvataggio;
+    private List<string> erroriForm = [];
+    private FormRicorrenza form = new();
+    private int? idModifica;
+
+    private RicorrenzaDto? ricorrenzaDaEliminare;
+    private bool eliminazioneInCorso;
+
+    #endregion
+
+    #region Modello del form
+
+    private enum TipoFine
+    {
+        Mai,
+        DopoNumero,
+        InData
+    }
+
+    private class FormRicorrenza
+    {
+        public TipoMovimento Tipo { get; set; } = TipoMovimento.Uscita;
+
+        public string Descrizione { get; set; } = "";
+
+        public decimal Importo { get; set; }
+
+        public int CategoriaId { get; set; }
+
+        public FrequenzaRicorrenza Frequenza { get; set; } = FrequenzaRicorrenza.Mensile;
+
+        public DateOnly DataInizio { get; set; } = DateOnly.FromDateTime(DateTime.Today);
+
+        public TipoFine Fine { get; set; } = TipoFine.Mai;
+
+        public int? NumeroOccorrenze { get; set; }
+
+        public DateOnly? DataFine { get; set; }
+
+        /// <summary>
+        /// Nessun valore predefinito: la modalità la sceglie l'utente ogni volta.
+        /// </summary>
+        public bool? Automatica { get; set; }
+
+        /// <summary>
+        /// Non spuntato di default: affitto e rate vanno spesso con bonifico.
+        /// </summary>
+        public bool ApplicaRoundUp { get; set; }
+
+        public bool ApplicaSaveback { get; set; }
+
+        public int ContoId { get; set; } = 1;
+
+        public int? ContoDestinazioneId { get; set; }
+
+        public string? Note { get; set; }
+    }
+
+    #endregion
+
+    #region Formattazione
+
+    private static string Euro(decimal importo) => importo.ToString("N2", Italiano) + " €";
+
+    private static string Quando(FrequenzaRicorrenza frequenza, DateOnly dataInizio) =>
+        frequenza == FrequenzaRicorrenza.Annuale
+            ? $"Ogni anno il {dataInizio.ToString("d MMMM", Italiano)}"
+            : $"Ogni mese il {dataInizio.Day}";
+
+    #endregion
+
+    #region Caricamento
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            categorie = await Api.GetCategorieAsync();
+            conti = (await Api.GetSaldoAsync()).Conti;
+        }
+        catch (HttpRequestException ex)
+        {
+            errore = $"Impossibile contattare l'API: {ex.Message}";
+        }
+
+        await CaricaAsync();
+    }
+
+    private async Task CaricaAsync()
+    {
+        try
+        {
+            ricorrenze = await Api.GetRicorrenzeAsync();
+        }
+        catch (HttpRequestException ex)
+        {
+            errore = $"Impossibile contattare l'API: {ex.Message}";
+            ricorrenze = [];
+        }
+    }
+
+    #endregion
+
+    #region Gestione form
+
+    private void ApriNuova()
+    {
+        idModifica = null;
+        erroriForm = [];
+        errore = null;
+        form = new FormRicorrenza();
+        CambiaTipo(TipoMovimento.Uscita);
+        mostraForm = true;
+    }
+
+    private void ApriModifica(RicorrenzaDto ricorrenza)
+    {
+        idModifica = ricorrenza.Id;
+        erroriForm = [];
+        errore = null;
+
+        form = new FormRicorrenza
+        {
+            Tipo = ricorrenza.Tipo,
+            Descrizione = ricorrenza.Descrizione,
+            Importo = ricorrenza.Importo,
+            CategoriaId = ricorrenza.CategoriaId,
+            Frequenza = ricorrenza.Frequenza,
+            DataInizio = ricorrenza.DataInizio,
+            Fine = ricorrenza.NumeroOccorrenze.HasValue ? TipoFine.DopoNumero
+                : ricorrenza.DataFine.HasValue ? TipoFine.InData
+                : TipoFine.Mai,
+            NumeroOccorrenze = ricorrenza.NumeroOccorrenze,
+            DataFine = ricorrenza.DataFine,
+            Automatica = ricorrenza.Automatica,
+            ApplicaRoundUp = ricorrenza.ApplicaRoundUp,
+            ApplicaSaveback = ricorrenza.ApplicaSaveback,
+            ContoId = ricorrenza.ContoId,
+            ContoDestinazioneId = ricorrenza.ContoDestinazioneId,
+            Note = ricorrenza.Note
+        };
+
+        mostraForm = true;
+    }
+
+    private void CambiaTipo(TipoMovimento tipo)
+    {
+        form.Tipo = tipo;
+
+        var adatte = categorie.Where(c => c.Tipo == tipo).ToList();
+
+        if (adatte.All(c => c.Id != form.CategoriaId))
+            form.CategoriaId = adatte.FirstOrDefault()?.Id ?? 0;
+
+        // Trasferimento: di default dal conto liquidità al deposito (il PAC).
+        if (tipo == TipoMovimento.Trasferimento && form.ContoDestinazioneId is null)
+        {
+            form.ContoId = 1;
+            form.ContoDestinazioneId = conti.FirstOrDefault(c => c.Tipo == TipoConto.Investimento)?.Id;
+        }
+    }
+
+    private void ChiudiForm()
+    {
+        mostraForm = false;
+        idModifica = null;
+    }
+
+    private async Task SalvaAsync()
+    {
+        erroriForm = [];
+
+        if (form.Automatica is null)
+        {
+            erroriForm = ["Scegli se registrare le scadenze automaticamente o chiedere conferma."];
+            return;
+        }
+
+        var numero = form.Fine == TipoFine.DopoNumero ? form.NumeroOccorrenze : null;
+        var dataFine = form.Fine == TipoFine.InData ? form.DataFine : null;
+
+        if (form.Fine == TipoFine.DopoNumero && numero is null)
+        {
+            erroriForm = ["Indica dopo quante scadenze finisce."];
+            return;
+        }
+
+        if (form.Fine == TipoFine.InData && dataFine is null)
+        {
+            erroriForm = ["Indica la data di fine."];
+            return;
+        }
+
+        salvataggio = true;
+
+        var roundUp = form.Tipo == TipoMovimento.Uscita && form.ApplicaRoundUp;
+        var saveback = form.Tipo == TipoMovimento.Uscita && form.ApplicaSaveback;
+
+        try
+        {
+            var esito = idModifica.HasValue
+                ? await Api.ModificaRicorrenzaAsync(
+                    idModifica.Value,
+                    new ModificaRicorrenzaRequest(
+                        form.Descrizione,
+                        form.Importo,
+                        form.CategoriaId,
+                        form.Note,
+                        numero,
+                        dataFine,
+                        form.Automatica.Value,
+                        roundUp,
+                        saveback))
+                : await Api.CreaRicorrenzaAsync(
+                    new CreaRicorrenzaRequest(
+                        form.Descrizione,
+                        form.Tipo,
+                        form.Importo,
+                        form.CategoriaId,
+                        form.Note,
+                        form.Frequenza,
+                        form.DataInizio,
+                        numero,
+                        dataFine,
+                        form.Automatica.Value,
+                        roundUp,
+                        saveback,
+                        form.ContoId,
+                        form.Tipo == TipoMovimento.Trasferimento ? form.ContoDestinazioneId : null));
+
+            if (esito.Successo)
+            {
+                ChiudiForm();
+                await CaricaAsync();
+            }
+            else
+            {
+                erroriForm = esito.Errori ?? ["I dati inseriti non sono validi."];
+            }
+        }
+        catch (HttpRequestException ex)
+        {
+            erroriForm = [$"Salvataggio non riuscito: {ex.Message}"];
+        }
+        finally
+        {
+            salvataggio = false;
+        }
+    }
+
+    #endregion
+
+    #region Eliminazione
+
+    private async Task ConfermaEliminazioneAsync()
+    {
+        if (ricorrenzaDaEliminare is null)
+            return;
+
+        eliminazioneInCorso = true;
+
+        try
+        {
+            if (!await Api.EliminaRicorrenzaAsync(ricorrenzaDaEliminare.Id))
+                errore = "La ricorrenza non esiste più.";
+
+            ricorrenzaDaEliminare = null;
+            await CaricaAsync();
+        }
+        catch (HttpRequestException ex)
+        {
+            ricorrenzaDaEliminare = null;
+            errore = $"Eliminazione non riuscita: {ex.Message}";
+        }
+        finally
+        {
+            eliminazioneInCorso = false;
+        }
+    }
+
+    #endregion
+}

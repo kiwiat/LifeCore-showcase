@@ -1,0 +1,58 @@
+﻿@using Microsoft.AspNetCore.Components.Authorization
+@using LifeCoreUI.Components.Pages
+@using LifeCoreUI.Providers
+@using LifeCoreUI.Components.Login
+@inject CustomAuthStateProvider AuthState
+
+@if (!_initialized)
+{
+    <div class="d-flex justify-content-center align-items-center min-vh-100">
+        <div class="text-center">
+            <div class="spinner-border text-primary"
+                 role="status">
+                <span class="visually-hidden">Caricamento...</span>
+            </div>
+            <p class="mt-3">Ripristino della sessione...</p>
+        </div>
+    </div>
+}
+else
+{
+    <Router AppAssembly="typeof(Routes).Assembly"
+            NotFoundPage="typeof(NotFound)">
+        <Found Context="routeData">
+            <AuthorizeRouteView RouteData="routeData"
+                                DefaultLayout="typeof(MainLayout)">
+                <NotAuthorized>
+                    <RedirectToLogin />
+                </NotAuthorized>
+            </AuthorizeRouteView>
+
+            <FocusOnNavigate RouteData="routeData"
+                             Selector="h1" />
+        </Found>
+    </Router>
+}
+
+@code {
+    private bool _initialized;
+
+    protected override async Task OnAfterRenderAsync(
+        bool firstRender)
+    {
+        if (!firstRender)
+        {
+            return;
+        }
+
+        try
+        {
+            await AuthState.RestoreAuthenticationAsync();
+        }
+        finally
+        {
+            _initialized = true;
+            StateHasChanged();
+        }
+    }
+}

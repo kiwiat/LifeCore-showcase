@@ -1,0 +1,842 @@
+@page "/fatture"
+@using LifeCore.Features.FattureLuce.Enums
+@using LifeCoreUI.Models.Fatture
+@using LifeCoreUI.Models.FattureLuce
+@using LifeCoreUI.Services
+@using TipoFattura = LifeCoreUI.Models.FattureLuce.TipoFattura
+@inject FatturaApiClient Api
+
+<PageTitle>Fatture</PageTitle>
+
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <h1 class="mb-0">Fatture</h1>
+
+    @if (!mostraForm)
+    {
+        <button class="btn btn-success" @onclick="ApriForm">
+            Nuova fattura
+        </button>
+    }
+</div>
+
+@if (errore is not null)
+{
+    <div class="alert alert-danger">@errore</div>
+}
+
+@if (!mostraForm)
+{
+    <div class="card mb-3">
+        <div class="card-body">
+            <div class="row g-3">
+
+                <div class="col-md-2">
+                    <label class="form-label">Tipo</label>
+                    <InputSelect class="form-select"
+                                 @bind-Value="filtroTipo">
+                        <option value="">Tutti</option>
+
+                        @foreach (var tipo in Enum.GetValues<TipoFattura>())
+                        {
+                            <option value="@tipo">
+                                @GetNomeTipo(tipo)
+                            </option>
+                        }
+                    </InputSelect>
+                </div>
+
+                <div class="col-md-2">
+                    <label class="form-label">Stato</label>
+
+                    <select class="form-select"
+                            @bind="filtroPagataValue">
+                        <option value="">Tutte</option>
+                        <option value="true">Pagate</option>
+                        <option value="false">Da pagare</option>
+                    </select>
+                </div>
+
+                <div class="col-md-2">
+                    <label class="form-label">Mese</label>
+                    <InputSelect class="form-select"
+                                 @bind-Value="filtroMese">
+                        <option value="">Tutti</option>
+
+                        @for (var i = 0; i < NomiMesi.Length; i++)
+                        {
+                            <option value="@(i + 1)">
+                                @NomiMesi[i]
+                            </option>
+                        }
+                    </InputSelect>
+                </div>
+
+                <div class="col-md-2">
+                    <label class="form-label">Anno</label>
+                    <InputNumber class="form-control"
+                                 @bind-Value="filtroAnno"
+                                 placeholder="Tutti" />
+                </div>
+
+                <div class="col-md-2">
+                    <label class="form-label">Ordina per</label>
+                    <InputSelect class="form-select"
+                                 @bind-Value="ordinaPer">
+                        <option value="@OrdinaFatturePer.DataEmissione">
+                            Data emissione
+                        </option>
+                        <option value="@OrdinaFatturePer.DataScadenza">
+                            Data scadenza
+                        </option>
+                        <option value="@OrdinaFatturePer.Importo">
+                            Importo
+                        </option>
+                        <option value="@OrdinaFatturePer.MeseRiferimento">
+                            Mese
+                        </option>
+                    </InputSelect>
+                </div>
+
+                <div class="col-md-2">
+                    <label class="form-label">Direzione</label>
+                    <InputSelect class="form-select"
+                                 @bind-Value="direzione">
+                        <option value="@DirezioneOrdinamento.Desc">
+                            Decrescente
+                        </option>
+                        <option value="@DirezioneOrdinamento.Asc">
+                            Crescente
+                        </option>
+                    </InputSelect>
+                </div>
+
+                <div class="col-12 d-flex justify-content-end gap-2">
+                    <button type="button"
+                            class="btn btn-secondary"
+                            @onclick="ResetFiltri">
+                        Reset
+                    </button>
+
+                    <button type="button"
+                            class="btn btn-primary"
+                            @onclick="ApplicaFiltriAsync">
+                        Applica filtri
+                    </button>
+                </div>
+
+            </div>
+        </div>
+    </div>
+}
+
+@if (mostraForm)
+{
+    <div class="modal fade show d-block"
+         tabindex="-1"
+         style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog modal-dialog-centered modal-lg">
+            <div class="modal-content">
+                <EditForm Model="form" OnValidSubmit="SalvaAsync">
+
+                    <div class="modal-header">
+                        <h5 class="modal-title">
+                            @(idModifica.HasValue
+                                ? "Modifica fattura"
+                                : "Nuova fattura")
+                        </h5>
+
+                        <button type="button"
+                                class="btn-close"
+                                @onclick="ChiudiForm">
+                        </button>
+                    </div>
+
+                    <div class="modal-body"
+                         style="max-height: 70vh; overflow-y: auto;">
+
+                        @if (erroriForm.Count > 0)
+                        {
+                            <div class="alert alert-danger">
+                                <ul class="mb-0">
+                                    @foreach (var messaggio in erroriForm)
+                                    {
+                                        <li>@messaggio</li>
+                                    }
+                                </ul>
+                            </div>
+                        }
+
+                        <div class="row g-3">
+
+                            <div class="col-md-4">
+                                <label class="form-label">Tipo</label>
+
+                                <InputSelect class="form-select"
+                                             @bind-Value="form.Tipo">
+                                    @foreach (var tipo in Enum.GetValues<TipoFattura>())
+                                    {
+                                        <option value="@tipo">
+                                            @GetNomeTipo(tipo)
+                                        </option>
+                                    }
+                                </InputSelect>
+                            </div>
+
+                            <div class="col-md-4">
+                                <label class="form-label">
+                                    Mese di riferimento
+                                </label>
+
+                                <InputSelect class="form-select"
+                                             @bind-Value="form.Mese">
+                                    @for (var i = 0; i < NomiMesi.Length; i++)
+                                    {
+                                        <option value="@(i + 1)">
+                                            @NomiMesi[i]
+                                        </option>
+                                    }
+                                </InputSelect>
+                            </div>
+
+                            <div class="col-md-2">
+                                <label class="form-label">Anno</label>
+
+                                <InputNumber class="form-control"
+                                             @bind-Value="form.Anno" />
+                            </div>
+
+                            <div class="col-md-2">
+                                <label class="form-label">Importo (€)</label>
+
+                                <InputImporto class="form-control" @bind-Value="form.Importo" />
+                            </div>
+
+                            <div class="col-md-3 d-flex align-items-end">
+                                <div class="form-check">
+                                    <InputCheckbox class="form-check-input"
+                                                   id="pagata"
+                                                   @bind-Value="form.Pagata" />
+
+                                    <label class="form-check-label"
+                                           for="pagata">
+                                        Già pagata
+                                    </label>
+                                </div>
+                            </div>
+
+                            <div class="col-md-6">
+                                <label class="form-label">Emissione</label>
+
+                                <InputDate class="form-control"
+                                           @bind-Value="form.DataEmissione" />
+                            </div>
+
+                            <div class="col-md-6">
+                                <label class="form-label">Scadenza</label>
+
+                                <InputDate class="form-control"
+                                           @bind-Value="form.DataScadenza" />
+                            </div>
+
+                            <div class="col-12">
+                                <label class="form-label">Note</label>
+
+                                <InputTextArea class="form-control"
+                                               rows="3"
+                                               @bind-Value="form.Note" />
+                            </div>
+
+                        </div>
+                    </div>
+
+                    <div class="modal-footer">
+                        <button type="button"
+                                class="btn btn-secondary"
+                                @onclick="ChiudiForm">
+                            Annulla
+                        </button>
+
+                        <button type="submit"
+                                class="btn btn-primary"
+                                disabled="@salvataggio">
+                            Salva
+                        </button>
+                    </div>
+
+                </EditForm>
+            </div>
+        </div>
+    </div>
+}
+
+@if (fatture is null)
+{
+    <p>Caricamento...</p>
+}
+else if (fatture.Count == 0)
+{
+    <p>Nessuna fattura presente.</p>
+}
+else
+{
+    <table class="table">
+        <thead>
+        <tr>
+            <th>Tipo</th>
+            <th>Mese</th>
+            <th>Importo</th>
+            <th>Scadenza</th>
+            <th>Stato</th>
+            <th>Note</th>
+            <th class="text-end"></th>
+        </tr>
+        </thead>
+
+        <tbody>
+        @foreach (var f in fatture)
+        {
+            <tr>
+                <td>@GetNomeTipo(f.Tipo)</td>
+
+                <td>@f.MeseRiferimento</td>
+
+                <td>@f.Importo.ToString("N2") €</td>
+
+                <td>@f.DataScadenza.ToString("dd/MM/yyyy")</td>
+
+                <td>
+                    @(f.Pagata ? "Pagata" : "Da pagare")
+                </td>
+
+                <td>
+                    @{
+                        var nota = f.Note ?? "";
+                        var notaLunga = nota.Length > 50;
+                        var anteprima = notaLunga
+                            ? nota[..50] + "..."
+                            : nota;
+                    }
+
+                    @(string.IsNullOrWhiteSpace(nota)
+                        ? "-"
+                        : anteprima)
+                </td>
+
+                <td class="text-end">
+                    @if (!f.Pagata)
+                    {
+                        <button class="btn btn-primary btn-sm"
+                                @onclick="() => PagaAsync(f.Id)">
+                            Paga
+                        </button>
+                    }
+
+                    <button class="btn btn-warning btn-sm ms-1"
+                            @onclick="() => ApriModifica(f)">
+                        Modifica
+                    </button>
+
+                    @if (notaLunga)
+                    {
+                        <button class="btn btn-info btn-sm ms-1"
+                                @onclick="() => LeggiNota(f.Note)">
+                            Leggi nota intera
+                        </button>
+                    }
+
+                    <button class="btn btn-danger btn-sm ms-1"
+                            @onclick="() => ChiediEliminazione(f)">
+                        Elimina
+                    </button>
+                </td>
+            </tr>
+        }
+        </tbody>
+    </table>
+}
+
+@if (notaDaLeggere is not null)
+{
+    <div class="modal fade show d-block"
+         tabindex="-1"
+         style="background-color: rgba(0,0,0,0.5);">
+
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+
+                <div class="modal-header">
+                    <h5 class="modal-title">
+                        Nota della fattura
+                    </h5>
+
+                    <button type="button"
+                            class="btn-close"
+                            @onclick="ChiudiNota">
+                    </button>
+                </div>
+
+                <div class="modal-body"
+                     style="max-height: 60vh; overflow-y: auto;">
+
+                    <p class="mb-0"
+                       style="white-space: pre-wrap; overflow-wrap: anywhere;">
+                        @notaDaLeggere
+                    </p>
+                </div>
+
+                <div class="modal-footer">
+                    <button type="button"
+                            class="btn btn-secondary"
+                            @onclick="ChiudiNota">
+                        Chiudi
+                    </button>
+                </div>
+
+            </div>
+        </div>
+    </div>
+}
+
+@if (fatturaDaEliminare is not null)
+{
+    <div class="modal fade show d-block"
+         tabindex="-1"
+         style="background-color: rgba(0,0,0,0.5);">
+
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+
+                <div class="modal-header">
+                    <h5 class="modal-title">
+                        Elimina fattura
+                    </h5>
+
+                    <button type="button"
+                            class="btn-close"
+                            @onclick="AnnullaEliminazione"
+                            disabled="@eliminazioneInCorso">
+                    </button>
+                </div>
+
+                <div class="modal-body">
+                    <p class="mb-2">
+                        Vuoi davvero eliminare la fattura di
+                        <strong>
+                            @GetNomeTipo(fatturaDaEliminare.Tipo)
+                        </strong>,
+                        <strong>
+                            @fatturaDaEliminare.MeseRiferimento
+                        </strong>
+                        da
+                        <strong>
+                            @fatturaDaEliminare.Importo.ToString("N2") €
+                        </strong>?
+                    </p>
+
+                    <p class="text-muted mb-0">
+                        L'operazione non può essere annullata.
+                    </p>
+                </div>
+
+                <div class="modal-footer">
+                    <button type="button"
+                            class="btn btn-secondary"
+                            @onclick="AnnullaEliminazione"
+                            disabled="@eliminazioneInCorso">
+                        Annulla
+                    </button>
+
+                    <button type="button"
+                            class="btn btn-danger"
+                            @onclick="ConfermaEliminazioneAsync"
+                            disabled="@eliminazioneInCorso">
+                        Elimina
+                    </button>
+                </div>
+
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+
+    #region Costanti
+
+    private static readonly string[] NomiMesi =
+    [
+        "Gennaio", "Febbraio", "Marzo", "Aprile", "Maggio", "Giugno",
+        "Luglio", "Agosto", "Settembre", "Ottobre", "Novembre", "Dicembre"
+    ];
+
+    #endregion
+
+    #region Stato della pagina
+
+    private List<FatturaDto>? fatture;
+    private string? errore;
+
+    private bool mostraForm;
+    private bool salvataggio;
+
+    private List<string> erroriForm = [];
+
+    private NuovaFattura form = new();
+
+    private int? idModifica;
+
+    private string? notaDaLeggere;
+
+    private FatturaDto? fatturaDaEliminare;
+    private bool eliminazioneInCorso;
+
+    #endregion
+
+    #region Filtri
+
+    private TipoFattura? filtroTipo;
+
+
+    private int? filtroMese;
+
+    private int? filtroAnno;
+
+    private OrdinaFatturePer ordinaPer =
+        OrdinaFatturePer.DataEmissione;
+
+    private DirezioneOrdinamento direzione =
+        DirezioneOrdinamento.Desc;
+    private string filtroPagataValue = "";
+    #endregion
+
+    #region Modello del form
+
+    /// <summary>
+    /// Rappresenta i dati utilizzati dal form di creazione e modifica
+    /// di una fattura.
+    /// </summary>
+    private class NuovaFattura
+    {
+        public TipoFattura Tipo { get; set; } = TipoFattura.Luce;
+
+        public int Anno { get; set; } = DateTime.Today.Year;
+
+        public int Mese { get; set; } = DateTime.Today.Month;
+
+        public decimal Importo { get; set; }
+
+        public DateOnly DataEmissione { get; set; } =
+            DateOnly.FromDateTime(DateTime.Today);
+
+        public DateOnly DataScadenza { get; set; } =
+            DateOnly.FromDateTime(DateTime.Today.AddDays(30));
+
+        public bool Pagata { get; set; }
+
+        public string? Note { get; set; }
+    }
+
+    #endregion
+
+    #region Gestione tipi
+
+    private static string GetNomeTipo(TipoFattura tipo)
+    {
+        return tipo switch
+        {
+            TipoFattura.Luce => "Luce",
+            TipoFattura.Gas => "Gas",
+            TipoFattura.Internet => "Internet",
+            TipoFattura.Altro => "Altro",
+            _ => tipo.ToString()
+        };
+    }
+
+    #endregion
+
+    #region Gestione filtri
+
+    private async Task ApplicaFiltriAsync()
+    {
+        errore = null;
+        await CaricaAsync();
+    }
+
+    private async Task ResetFiltri()
+    {
+        filtroTipo = null;
+        filtroPagataValue = "";
+        filtroMese = null;
+        filtroAnno = null;
+
+        ordinaPer = OrdinaFatturePer.DataEmissione;
+        direzione = DirezioneOrdinamento.Desc;
+
+        errore = null;
+
+        await CaricaAsync();
+    }
+
+    private FiltroFattureRequest CreaFiltri()
+    {
+        string? meseRiferimento = null;
+
+        if (filtroAnno.HasValue && filtroMese.HasValue)
+        {
+            meseRiferimento =
+                $"{filtroAnno.Value:0000}/{filtroMese.Value:00}";
+        }
+
+        bool? pagata = filtroPagataValue switch
+        {
+            "true" => true,
+            "false" => false,
+            _ => null
+        };
+
+        return new FiltroFattureRequest(
+            filtroTipo,
+            pagata,
+            meseRiferimento,
+            ordinaPer,
+            direzione);
+    }
+
+    #endregion
+
+    #region Gestione note
+
+    private void LeggiNota(string? nota)
+    {
+        notaDaLeggere = nota;
+    }
+
+    private void ChiudiNota()
+    {
+        notaDaLeggere = null;
+    }
+
+    #endregion
+
+    #region Lifecycle
+
+    protected override async Task OnInitializedAsync()
+    {
+        filtroTipo = null;
+        filtroPagataValue = "";
+        filtroMese = null;
+        filtroAnno = null;
+
+        ordinaPer = OrdinaFatturePer.DataEmissione;
+        direzione = DirezioneOrdinamento.Desc;
+
+        await CaricaAsync();
+    }
+
+    #endregion
+
+    #region Caricamento dati
+
+    private async Task CaricaAsync()
+    {
+        try
+        {
+            fatture = await Api.GetTutteAsync(
+                CreaFiltri());
+        }
+        catch (HttpRequestException ex)
+        {
+            errore = $"Impossibile contattare l'API: {ex.Message}";
+            fatture = [];
+        }
+    }
+
+    #endregion
+
+    #region Gestione form
+
+    private void ApriForm()
+    {
+        idModifica = null;
+        form = new NuovaFattura();
+        erroriForm = [];
+        errore = null;
+        mostraForm = true;
+    }
+
+    private void ApriModifica(FatturaDto fattura)
+    {
+        idModifica = fattura.Id;
+        erroriForm = [];
+        errore = null;
+
+        var parti = fattura.MeseRiferimento.Split('/');
+
+        form = new NuovaFattura
+        {
+            Tipo = fattura.Tipo,
+            Anno = int.Parse(parti[0]),
+            Mese = int.Parse(parti[1]),
+            Importo = fattura.Importo,
+            DataEmissione = fattura.DataEmissione,
+            DataScadenza = fattura.DataScadenza,
+            Pagata = fattura.Pagata,
+            Note = fattura.Note
+        };
+
+        mostraForm = true;
+    }
+
+    private void ChiudiForm()
+    {
+        mostraForm = false;
+        idModifica = null;
+    }
+
+    private async Task SalvaAsync()
+    {
+        erroriForm = [];
+        errore = null;
+        salvataggio = true;
+
+        try
+        {
+            var meseRiferimento =
+                $"{form.Anno:0000}/{form.Mese:00}";
+
+            if (idModifica.HasValue)
+            {
+                var esito = await Api.ModificaAsync(
+                    idModifica.Value,
+                    new ModificaFatturaRequest(
+                        form.Tipo,
+                        meseRiferimento,
+                        form.Importo,
+                        form.DataEmissione,
+                        form.DataScadenza,
+                        form.Pagata,
+                        form.Note));
+
+                if (esito)
+                {
+                    ChiudiForm();
+                    await CaricaAsync();
+                }
+                else
+                {
+                    ChiudiForm();
+                    errore = "La fattura non esiste più.";
+                    await CaricaAsync();
+                }
+            }
+            else
+            {
+                var esito = await Api.CreaAsync(
+                    new CreaFatturaRequest(
+                        form.Tipo,
+                        meseRiferimento,
+                        form.Importo,
+                        form.DataEmissione,
+                        form.DataScadenza,
+                        form.Pagata,
+                        form.Note));
+
+                if (esito.Successo)
+                {
+                    mostraForm = false;
+                    await CaricaAsync();
+                }
+                else
+                {
+                    erroriForm = esito.Errori?
+                        .SelectMany(e => e.Value)
+                        .ToList()
+                        ?? ["I dati inseriti non sono validi."];
+                }
+            }
+        }
+        catch (HttpRequestException ex)
+        {
+            erroriForm =
+            [
+                idModifica.HasValue
+                    ? $"Modifica non riuscita: {ex.Message}"
+                    : $"Creazione non riuscita: {ex.Message}"
+            ];
+        }
+        finally
+        {
+            salvataggio = false;
+        }
+    }
+
+    #endregion
+
+    #region Operazioni fattura
+
+    private void ChiediEliminazione(FatturaDto fattura)
+    {
+        errore = null;
+        fatturaDaEliminare = fattura;
+    }
+
+    private void AnnullaEliminazione()
+    {
+        fatturaDaEliminare = null;
+    }
+
+    private async Task ConfermaEliminazioneAsync()
+    {
+        if (fatturaDaEliminare is null)
+            return;
+
+        eliminazioneInCorso = true;
+
+        try
+        {
+            var eliminata =
+                await Api.EliminaAsync(fatturaDaEliminare.Id);
+
+            if (!eliminata)
+            {
+                errore = "La fattura non esiste più.";
+            }
+
+            fatturaDaEliminare = null;
+
+            await CaricaAsync();
+        }
+        catch (HttpRequestException ex)
+        {
+            fatturaDaEliminare = null;
+            errore = $"Eliminazione non riuscita: {ex.Message}";
+        }
+        finally
+        {
+            eliminazioneInCorso = false;
+        }
+    }
+
+    private async Task PagaAsync(int id)
+    {
+        errore = null;
+
+        try
+        {
+            var esito = await Api.PagaAsync(id);
+
+            if (esito == PagaEsito.NonTrovata)
+            {
+                errore = "La fattura non esiste più.";
+            }
+
+            await CaricaAsync();
+        }
+        catch (HttpRequestException ex)
+        {
+            errore = $"Pagamento non riuscito: {ex.Message}";
+        }
+    }
+
+    #endregion
+}

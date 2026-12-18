@@ -1,0 +1,22 @@
+bin/
+obj/
+/packages/
+riderModule.iml
+/_ReSharper.Caches/.idea/
+.idea/
+.idea.*/
+*.DotSettings.user
+# Database backups
+DBBackup/
+
+# macOS
+.DS_Store
+
+# Risultati dei test e report di copertura (generati, vedi LifeCore/Docs/Test.md)
+[Tt]est[Rr]esults/
+
+# Credenziali per le richieste di LifeCore.http (Rider)
+http-client.private.env.json
+
+# Log su file di Serilog
+LifeCore/logs/

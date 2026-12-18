@@ -1,0 +1,115 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+    <base href="/"/>
+    <script>
+        window.lifeCoreTheme = {
+            get: function () {
+                try {
+                    const saved = localStorage.getItem("theme");
+                    if (saved === "light" || saved === "dark") return saved;
+                } catch { }
+                return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+            },
+            apply: function (theme) {
+                document.documentElement.setAttribute("data-bs-theme", theme);
+            },
+            toggle: function () {
+                const next = this.get() === "dark" ? "light" : "dark";
+                try { localStorage.setItem("theme", next); } catch { }
+                this.apply(next);
+                return next;
+            }
+        };
+        window.lifeCoreTheme.apply(window.lifeCoreTheme.get());
+
+        // Palette grafica (vedi wwwroot/temi.css), indipendente da chiaro/scuro.
+        window.lifeCorePalette = {
+            temi: ["classico", "vetro", "aurora", "sabbia"],
+            get: function () {
+                try {
+                    const saved = localStorage.getItem("palette");
+                    if (this.temi.includes(saved)) return saved;
+                } catch { }
+                return "classico";
+            },
+            apply: function (palette) {
+                document.documentElement.setAttribute("data-palette", palette);
+            },
+            set: function (palette) {
+                try { localStorage.setItem("palette", palette); } catch { }
+                this.apply(palette);
+                return palette;
+            }
+        };
+        window.lifeCorePalette.apply(window.lifeCorePalette.get());
+
+        // Importi nascosti (occhio vicino al patrimonio): sfoca gli elementi .importo-privato, vedi app.css.
+        window.lifeCoreImporti = {
+            nascosti: function () {
+                try { return localStorage.getItem("importiNascosti") === "true"; } catch { return false; }
+            },
+            apply: function (nascosti) {
+                document.documentElement.toggleAttribute("data-importi-nascosti", nascosti);
+            },
+            toggle: function () {
+                const next = !this.nascosti();
+                try { localStorage.setItem("importiNascosti", String(next)); } catch { }
+                this.apply(next);
+                return next;
+            }
+        };
+        window.lifeCoreImporti.apply(window.lifeCoreImporti.nascosti());
+
+        // Converte un'immagine SVG in PNG (al doppio della risoluzione) e la scarica.
+        window.lifeCoreGrafici = {
+            scaricaPng: async function (svg, nomeFile) {
+                const indirizzo = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
+                try {
+                    const immagine = new Image();
+                    immagine.src = indirizzo;
+                    await immagine.decode();
+
+                    const tela = document.createElement("canvas");
+                    tela.width = immagine.naturalWidth * 2;
+                    tela.height = immagine.naturalHeight * 2;
+                    tela.getContext("2d").drawImage(immagine, 0, 0, tela.width, tela.height);
+
+                    const link = document.createElement("a");
+                    link.href = tela.toDataURL("image/png");
+                    link.download = nomeFile;
+                    link.click();
+                } finally {
+                    URL.revokeObjectURL(indirizzo);
+                }
+            }
+        };
+    </script>
+    <ResourcePreloader/>
+    <link rel="stylesheet" href="@Assets["lib/bootstrap/dist/css/bootstrap.min.css"]"/>
+    <link rel="stylesheet" href="@Assets["app.css"]"/>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css"/>
+    <link rel="stylesheet" href="@Assets["LifeCoreUI.styles.css"]"/>
+    @* Dopo gli stili dei componenti: i temi li sovrascrivono. *@
+    <link rel="stylesheet" href="@Assets["temi.css"]"/>
+    <ImportMap/>
+    <link rel="icon" type="image/png" href="favicon.png"/>
+    <HeadOutlet @rendermode="InteractiveServer"/>
+</head>
+
+<body>
+<Routes @rendermode="InteractiveServer"/>
+<ReconnectModal/>
+<script src="@Assets["_framework/blazor.web.js"]"></script>
+<script>
+    Blazor.addEventListener("enhancedload", () => {
+        window.lifeCoreTheme.apply(window.lifeCoreTheme.get());
+        window.lifeCorePalette.apply(window.lifeCorePalette.get());
+    });
+</script>
+</body>
+
+</html>

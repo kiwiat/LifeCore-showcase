@@ -1,0 +1,1319 @@
+@page "/auto"
+@using LifeCore.Features.Auto.Commands
+@using LifeCore.Features.Auto.Enums
+@using LifeCore.Features.Auto.Queries
+@using LifeCore.Features.Auto.Services
+@using LifeCoreUI.Services
+@using Microsoft.AspNetCore.Authorization
+@using static LifeCoreUI.Services.MovimentoApiClient
+@attribute [Authorize(Roles = "Admin")]
+@inject VeicoloApiClient Api
+
+<PageTitle>Auto</PageTitle>
+
+<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+    <h1 class="mb-0 d-flex align-items-center gap-2">Auto <OcchioImporti /></h1>
+
+    <div class="d-flex gap-2 flex-wrap">
+        @if (veicoli is { Count: > 1 })
+        {
+            <select class="form-select" style="width: auto;" value="@veicoloId" @onchange="CambiaVeicoloAsync">
+                @foreach (var v in veicoli)
+                {
+                    <option value="@v.Id">@v.Nome@(v.Attivo ? "" : " (non attiva)")</option>
+                }
+            </select>
+        }
+
+        @if (dash is not null)
+        {
+            <button class="btn btn-outline-secondary" @onclick="() => ApriVeicolo(dash.Veicolo)">
+                <span class="bi bi-pencil"></span> Modifica auto
+            </button>
+        }
+
+        <button class="btn btn-outline-success" @onclick="() => ApriVeicolo(null)">
+            <span class="bi bi-plus-lg"></span> Nuova auto
+        </button>
+    </div>
+</div>
+
+@if (errore is not null)
+{
+    <div class="alert alert-danger">@errore</div>
+}
+
+@if (veicoli is null)
+{
+    <p>Caricamento...</p>
+}
+else if (veicoli.Count == 0)
+{
+    <div class="card">
+        <div class="card-body text-center py-5">
+            <div class="display-4 text-body-secondary"><span class="bi bi-car-front"></span></div>
+            <p class="mt-2">Nessuna auto registrata.</p>
+            <button class="btn btn-success" @onclick="() => ApriVeicolo(null)">
+                <span class="bi bi-plus-lg"></span> Aggiungi la tua auto
+            </button>
+            <p class="small text-body-secondary mt-3 mb-0">
+                Riceve una checklist di controlli e un elenco di oggetti a bordo già pronti, che poi modifichi come vuoi.
+            </p>
+        </div>
+    </div>
+}
+else if (dash is not null)
+{
+    var v = dash.Veicolo;
+
+    @* Riepilogo: auto, chilometraggio, costi *@
+    <div class="row g-3 mb-3">
+        <div class="col-lg-5">
+            <div class="card h-100">
+                <div class="card-body">
+                    <div class="d-flex align-items-center gap-3">
+                        <div class="display-6 text-primary"><span class="bi bi-car-front-fill"></span></div>
+                        <div>
+                            <h4 class="mb-0">@v.Nome</h4>
+                            <div class="text-body-secondary">
+                                @string.Join(" · ", new[] { $"{v.Marca} {v.Modello}".Trim(), v.Targa, v.Anno?.ToString(), v.Alimentazione }.Where(s => !string.IsNullOrWhiteSpace(s)))
+                            </div>
+                        </div>
+                    </div>
+
+                    <hr />
+
+                    <div class="d-flex justify-content-between align-items-end flex-wrap gap-2">
+                        <div>
+                            <div class="small text-body-secondary">Chilometraggio</div>
+                            <div class="fs-3 fw-semibold">@(dash.KmAttuali is { } km ? Km(km) : "—")</div>
+                            <div class="small text-body-secondary">
+                                @if (dash.DataKm is { } d) { <span>aggiornato al @d.ToString("dd/MM/yyyy")</span> }
+                                @if (dash.KmAnno is { } ka) { <span> · circa @Km(ka) all'anno</span> }
+                            </div>
+                        </div>
+
+                        <div class="input-group" style="max-width: 16rem;">
+                            <input type="number" class="form-control" placeholder="Km di oggi" @bind="nuoviKm" min="0" />
+                            <button class="btn btn-primary" @onclick="AggiungiKmAsync" disabled="@(nuoviKm is null)">Aggiorna</button>
+                        </div>
+                    </div>
+                    @if (erroreKm is not null)
+                    {
+                        <div class="text-danger small mt-1">@erroreKm</div>
+                    }
+                </div>
+            </div>
+        </div>
+
+        <div class="col-sm-6 col-lg-3">
+            <div class="card h-100">
+                <div class="card-body">
+                    <div class="small text-body-secondary">Interventi di quest'anno</div>
+                    <div class="fs-3 fw-semibold text-danger importo-privato">@Euro(dash.CostiAnno)</div>
+                    <div class="small text-body-secondary importo-privato">@Euro(dash.CostiTotali) in tutto lo storico</div>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-sm-6 col-lg-4">
+            <div class="card h-100">
+                <div class="card-body">
+                    <div class="small text-body-secondary">Movimenti in categoria «Auto» quest'anno</div>
+                    <div class="fs-3 fw-semibold text-danger importo-privato">@Euro(dash.SpeseAutoMovimentiAnno)</div>
+                    <div class="small text-body-secondary">
+                        Carburante, pedaggi e il resto che registri in <a href="movimenti">Movimenti</a>:
+                        gli interventi qui non creano movimenti da soli.
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    @* Carta di circolazione: tra parentesi il codice del campo sul documento *@
+    <div class="card mb-3">
+        <div class="card-body">
+            <div class="d-flex justify-content-between align-items-center mb-2">
+                <h5 class="mb-0"><span class="bi bi-card-text me-1"></span>Carta di circolazione</h5>
+                <button class="btn btn-sm btn-link" @onclick="() => ApriVeicolo(dash.Veicolo)"><span class="bi bi-pencil"></span> Modifica</button>
+            </div>
+            <div class="row g-3">
+                @foreach (var (codice, etichetta, valore) in Libretto(v))
+                {
+                    <div class="col-6 col-md-4 col-xl-3">
+                        <div class="small text-body-secondary">@etichetta @if (codice is not null) { <span class="badge text-bg-light border ms-1">@codice</span> }</div>
+                        <div class="@(valore is null ? "text-body-secondary" : "fw-semibold") @(codice == "E" ? "font-monospace user-select-all" : "")">@(valore ?? "—")</div>
+                    </div>
+                }
+            </div>
+        </div>
+    </div>
+
+    @* Scadenze *@
+    <div class="row g-3 mb-4">
+        @foreach (var s in dash.Scadenze)
+        {
+            <div class="col-sm-6 col-xl-3">
+                <div class="card h-100 border-@ColoreStato(s.Stato) border-2">
+                    <div class="card-body">
+                        <div class="d-flex justify-content-between align-items-start">
+                            <div class="fw-semibold"><span class="bi @IconaTipo(s.Tipo) me-1"></span>@NomeTipo(s.Tipo)</div>
+                            <span class="badge text-bg-@ColoreStato(s.Stato)">@NomeStato(s.Stato)</span>
+                        </div>
+
+                        <div class="fs-5 mt-2">
+                            @(s.Data is { } data ? data.ToString("dd/MM/yyyy") : "—")
+                            @if (s.Km is { } kmScad) { <span class="text-body-secondary fs-6"> o @Km(kmScad)</span> }
+                        </div>
+                        <div class="small">
+                            @if (s.GiorniMancanti is { } g) { <span>@(g >= 0 ? $"tra {g} giorni" : $"scaduta da {-g} giorni")</span> }
+                            @if (s.KmMancanti is { } kmMancanti) { <span> · @(kmMancanti > 0 ? $"mancano {Km(kmMancanti)}" : $"superata di {Km(-kmMancanti)}")</span> }
+                        </div>
+                        <div class="small text-body-secondary mt-1">@s.Spiegazione</div>
+
+                        <button class="btn btn-sm btn-outline-secondary mt-2" @onclick="() => ApriIntervento(null, s.Tipo)">
+                            <span class="bi bi-plus-lg"></span> Registra
+                        </button>
+                    </div>
+                </div>
+            </div>
+        }
+    </div>
+
+    <ul class="nav nav-tabs mb-3">
+        @foreach (var (scheda, nome, icona) in Schede)
+        {
+            <li class="nav-item">
+                <button class="nav-link @(schedaAttiva == scheda ? "active" : "")" @onclick="() => ApriSchedaAsync(scheda)">
+                    <span class="bi @icona me-1"></span>@nome
+                </button>
+            </li>
+        }
+    </ul>
+
+    @switch (schedaAttiva)
+    {
+        case "interventi":
+            <div class="d-flex justify-content-between align-items-center mb-2">
+                <span class="text-body-secondary">Tagliandi, revisioni, assicurazione, bollo, gomme e riparazioni.</span>
+                <button class="btn btn-success btn-sm" @onclick="() => ApriIntervento(null, TipoIntervento.Tagliando)">
+                    <span class="bi bi-plus-lg"></span> Nuovo intervento
+                </button>
+            </div>
+
+            @if (dash.Interventi.Count == 0)
+            {
+                <p>Nessun intervento registrato.</p>
+            }
+            else
+            {
+                <div class="table-responsive">
+                    <table class="table align-middle">
+                        <thead>
+                        <tr><th>Data</th><th>Tipo</th><th>Dove e cosa</th><th class="text-end">Km</th><th class="text-end">Costo</th><th>Valido fino</th><th></th></tr>
+                        </thead>
+                        <tbody>
+                        @foreach (var i in dash.Interventi)
+                        {
+                            <tr>
+                                <td class="text-nowrap">@i.Data.ToString("dd/MM/yyyy")</td>
+                                <td class="text-nowrap"><span class="bi @IconaTipo(i.Tipo) me-1"></span>@NomeTipo(i.Tipo)</td>
+                                <td>
+                                    @i.Luogo
+                                    @if (!string.IsNullOrWhiteSpace(i.Descrizione)) { <div class="small text-body-secondary">@i.Descrizione</div> }
+                                    @if (!string.IsNullOrWhiteSpace(i.Esito)) { <div class="small">Esito: @i.Esito</div> }
+                                    @if (!string.IsNullOrWhiteSpace(i.Note)) { <div class="small text-body-secondary fst-italic">@i.Note</div> }
+                                </td>
+                                <td class="text-end text-nowrap">@(i.Km is { } k ? Km(k) : "")</td>
+                                <td class="text-end text-nowrap importo-privato">@(i.Costo is { } c ? Euro(c) : "")</td>
+                                <td class="text-nowrap">@i.ValidoFino?.ToString("dd/MM/yyyy")</td>
+                                <td class="text-end text-nowrap">
+                                    <button class="btn btn-sm btn-outline-secondary" title="Modifica" @onclick="() => ApriIntervento(i, i.Tipo)"><span class="bi bi-pencil"></span></button>
+                                    <button class="btn btn-sm btn-outline-danger" title="Elimina"
+                                            @onclick="@(() => ChiediConferma($"Eliminare {NomeTipo(i.Tipo).ToLower()} del {i.Data:dd/MM/yyyy}?", () => Api.EliminaInterventoAsync(i.Id)))">
+                                        <span class="bi bi-trash"></span>
+                                    </button>
+                                </td>
+                            </tr>
+                        }
+                        </tbody>
+                    </table>
+                </div>
+            }
+            break;
+
+        case "controlli":
+            <div class="row g-4">
+                <div class="col-lg-6">
+                    <div class="d-flex justify-content-between align-items-center mb-2">
+                        <h5 class="mb-0">Stato attuale</h5>
+                        <button class="btn btn-success btn-sm" @onclick="ApriControllo" disabled="@(dash.StatoControlli.Count == 0)">
+                            <span class="bi bi-clipboard-check"></span> Nuovo controllo
+                        </button>
+                    </div>
+
+                    <ul class="list-group">
+                        @foreach (var s in dash.StatoControlli)
+                        {
+                            <li class="list-group-item d-flex justify-content-between align-items-center gap-2">
+                                <div>
+                                    @if (voceInModifica == s.VoceId)
+                                    {
+                                        <div class="input-group input-group-sm">
+                                            <input class="form-control" @bind="nomeVoce" />
+                                            <button class="btn btn-primary" @onclick="() => SalvaVoceAsync(s.VoceId)">Salva</button>
+                                            <button class="btn btn-outline-secondary" @onclick="() => voceInModifica = null">Annulla</button>
+                                        </div>
+                                    }
+                                    else
+                                    {
+                                        @s.Nome
+                                        @if (s.DataUltimo is { } du)
+                                        {
+                                            <div class="small text-body-secondary">
+                                                @du.ToString("dd/MM/yyyy")@(string.IsNullOrWhiteSpace(s.Nota) ? "" : $" · {s.Nota}")
+                                            </div>
+                                        }
+                                    }
+                                </div>
+
+                                <div class="d-flex align-items-center gap-1 text-nowrap">
+                                    <span class="badge text-bg-@ColoreEsito(s.UltimoEsito)">@NomeEsito(s.UltimoEsito)</span>
+                                    @if (gestioneVoci && voceInModifica != s.VoceId)
+                                    {
+                                        <button class="btn btn-sm btn-link p-0 ms-2" title="Rinomina" @onclick="() => { voceInModifica = s.VoceId; nomeVoce = s.Nome; }"><span class="bi bi-pencil"></span></button>
+                                        <button class="btn btn-sm btn-link p-0 text-danger" title="Elimina"
+                                                @onclick="@(() => ChiediConferma($"Eliminare la voce «{s.Nome}»? Spariscono anche i suoi esiti nei controlli passati.", () => Api.EliminaVoceAsync(s.VoceId)))">
+                                            <span class="bi bi-trash"></span>
+                                        </button>
+                                    }
+                                </div>
+                            </li>
+                        }
+                    </ul>
+
+                    <div class="mt-2">
+                        <button class="btn btn-sm btn-link px-0" @onclick="() => { gestioneVoci = !gestioneVoci; voceInModifica = null; }">
+                            <span class="bi bi-list-check"></span> @(gestioneVoci ? "Fine modifica checklist" : "Modifica la checklist")
+                        </button>
+                        @if (gestioneVoci)
+                        {
+                            <div class="input-group input-group-sm mt-1">
+                                <input class="form-control" placeholder="Nuova voce, es. Cinghia di distribuzione" @bind="nuovaVoce" />
+                                <button class="btn btn-success" @onclick="() => SalvaVoceAsync(null)" disabled="@string.IsNullOrWhiteSpace(nuovaVoce)">Aggiungi</button>
+                            </div>
+                        }
+                        @if (erroreVoce is not null)
+                        {
+                            <div class="text-danger small mt-1">@erroreVoce</div>
+                        }
+                    </div>
+                </div>
+
+                <div class="col-lg-6">
+                    <h5>Controlli fatti</h5>
+                    @if (dash.Controlli.Count == 0)
+                    {
+                        <p>Nessun controllo registrato.</p>
+                    }
+                    else
+                    {
+                        <ul class="list-group">
+                            @foreach (var c in dash.Controlli)
+                            {
+                                <li class="list-group-item d-flex justify-content-between align-items-center gap-2">
+                                    <div>
+                                        @c.Data.ToString("dd/MM/yyyy")
+                                        @if (c.Km is { } k) { <span class="text-body-secondary"> · @Km(k)</span> }
+                                        @if (!string.IsNullOrWhiteSpace(c.Note)) { <div class="small text-body-secondary">@c.Note</div> }
+                                    </div>
+                                    <div class="d-flex align-items-center gap-1 text-nowrap">
+                                        @if (c.VociOk > 0) { <span class="badge text-bg-success" title="Ok">@c.VociOk</span> }
+                                        @if (c.VociDaTenereDOcchio > 0) { <span class="badge text-bg-warning" title="Da tenere d'occhio">@c.VociDaTenereDOcchio</span> }
+                                        @if (c.VociDaSistemare > 0) { <span class="badge text-bg-danger" title="Da sistemare">@c.VociDaSistemare</span> }
+                                        <button class="btn btn-sm btn-link p-0 ms-2 text-danger" title="Elimina"
+                                                @onclick="@(() => ChiediConferma($"Eliminare il controllo del {c.Data:dd/MM/yyyy}?", () => Api.EliminaControlloAsync(c.Id)))">
+                                            <span class="bi bi-trash"></span>
+                                        </button>
+                                    </div>
+                                </li>
+                            }
+                        </ul>
+                    }
+                </div>
+            </div>
+            break;
+
+        case "oggetti":
+            <div class="d-flex justify-content-between align-items-center mb-2">
+                <span class="text-body-secondary">Spunta quello che hai in macchina. La scadenza è facoltativa: serve solo per cose come il kit di pronto soccorso o l'estintore.</span>
+                <button class="btn btn-success btn-sm" @onclick="() => ApriOggetto(null)">
+                    <span class="bi bi-plus-lg"></span> Nuovo oggetto
+                </button>
+            </div>
+
+            <ul class="list-group">
+                @foreach (var o in dash.Oggetti)
+                {
+                    <li class="list-group-item d-flex justify-content-between align-items-center gap-2">
+                        <div class="form-check mb-0">
+                            <input class="form-check-input" type="checkbox" id="ogg-@o.Id" checked="@o.Presente" @onchange="() => CambiaPresenzaAsync(o)" />
+                            <label class="form-check-label @(o.Presente ? "" : "text-body-secondary")" for="ogg-@o.Id">@o.Nome</label>
+                            @if (!string.IsNullOrWhiteSpace(o.Note)) { <div class="small text-body-secondary">@o.Note</div> }
+                        </div>
+                        <div class="d-flex align-items-center gap-1 text-nowrap">
+                            @if (o.Scadenza is { } sc)
+                            {
+                                <span class="badge text-bg-@ColoreStato(o.StatoScadenza)">scade il @sc.ToString("dd/MM/yyyy")</span>
+                            }
+                            <button class="btn btn-sm btn-link p-0 ms-2" title="Modifica" @onclick="() => ApriOggetto(o)"><span class="bi bi-pencil"></span></button>
+                            <button class="btn btn-sm btn-link p-0 text-danger" title="Elimina"
+                                    @onclick="@(() => ChiediConferma($"Eliminare «{o.Nome}»?", () => Api.EliminaOggettoAsync(o.Id)))">
+                                <span class="bi bi-trash"></span>
+                            </button>
+                        </div>
+                    </li>
+                }
+            </ul>
+            break;
+
+        case "statistiche":
+            @if (statistiche is null)
+            {
+                <p>Caricamento...</p>
+            }
+            else if (statistiche.Dal is null)
+            {
+                <p>Ancora nessun dato: registra chilometraggio e interventi per vedere le statistiche.</p>
+            }
+            else
+            {
+                <div class="row g-3 mb-3">
+                    <div class="col-md-4">
+                        <div class="card h-100"><div class="card-body">
+                            <div class="small text-body-secondary">Km percorsi dal @statistiche.Dal.Value.ToString("dd/MM/yyyy")</div>
+                            <div class="fs-3 fw-semibold">@(statistiche.KmPercorsi is { } kp ? Km(kp) : "—")</div>
+                            <div class="small text-body-secondary">Dal primo all'ultimo chilometraggio registrato.</div>
+                        </div></div>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="card h-100"><div class="card-body">
+                            <div class="small text-body-secondary">Interventi al km</div>
+                            <div class="fs-3 fw-semibold text-danger importo-privato">@EuroKm(statistiche.CostoKmInterventi)</div>
+                            <div class="small text-body-secondary">Tagliandi, revisioni, assicurazione, bollo, gomme, riparazioni.</div>
+                        </div></div>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="card h-100"><div class="card-body">
+                            <div class="small text-body-secondary">Movimenti «Auto» al km</div>
+                            <div class="fs-3 fw-semibold text-danger importo-privato">@EuroKm(statistiche.CostoKmMovimenti)</div>
+                            <div class="small text-body-secondary">Tutto quello che hai pagato in categoria Auto: comprende gli interventi che hai registrato anche lì, quindi non sommarli.</div>
+                        </div></div>
+                    </div>
+                </div>
+
+                <div class="row g-3 mb-3">
+                    <div class="col-lg-6">
+                        <div class="card h-100"><div class="card-body">
+                            <h6>Interventi per anno</h6>
+                            @if (statistiche.Anni.All(a => a.Interventi == 0))
+                            {
+                                <p class="text-body-secondary mb-0">Nessun intervento con un costo.</p>
+                            }
+                            else
+                            {
+                                <div class="importo-privato">
+                                    <ApexChart @key="chiaveGrafici" TItem="AnnoVeicoloDto" Options="opzioniSpese" Height="280">
+                                        @foreach (var tipo in statistiche.Anni.SelectMany(a => a.InterventiPerTipo).Select(t => t.Tipo).Distinct().Order())
+                                        {
+                                            <ApexPointSeries TItem="AnnoVeicoloDto" Items="statistiche.Anni" Name="@NomeTipo(tipo)" Color="@ColoreTipo(tipo)"
+                                                             SeriesType="SeriesType.Bar" XValue="a => a.Anno.ToString()"
+                                                             YValue="a => a.InterventiPerTipo.Where(t => t.Tipo == tipo).Sum(t => t.Totale)" />
+                                        }
+                                    </ApexChart>
+                                </div>
+                            }
+                        </div></div>
+                    </div>
+                    <div class="col-lg-6">
+                        <div class="card h-100"><div class="card-body">
+                            <h6>Chilometraggio</h6>
+                            @if (statistiche.Km.Count < 2)
+                            {
+                                <p class="text-body-secondary mb-0">Servono almeno due chilometraggi.</p>
+                            }
+                            else
+                            {
+                                <ApexChart @key="chiaveGrafici" TItem="PuntoKmDto" Options="opzioniKm" Height="280">
+                                    <ApexPointSeries TItem="PuntoKmDto" Items="statistiche.Km" Name="Km" Color="#0d6efd"
+                                                     SeriesType="SeriesType.Line" XValue="p => p.Data.ToDateTime(TimeOnly.MinValue)" YValue="p => p.Km" />
+                                </ApexChart>
+                            }
+                        </div></div>
+                    </div>
+                </div>
+
+                <div class="table-responsive">
+                    <table class="table align-middle" style="max-width: 44rem;">
+                        <thead>
+                        <tr><th>Anno</th><th class="text-end">Km</th><th class="text-end">Interventi</th><th class="text-end">Movimenti «Auto»</th></tr>
+                        </thead>
+                        <tbody>
+                        @foreach (var a in statistiche.Anni.OrderByDescending(a => a.Anno))
+                        {
+                            <tr>
+                                <td>@a.Anno</td>
+                                <td class="text-end text-nowrap">@(a.KmPercorsi is { } k ? Km(k) : "—")</td>
+                                <td class="text-end text-nowrap importo-privato">@Euro(a.Interventi)</td>
+                                <td class="text-end text-nowrap importo-privato">@Euro(a.MovimentiAuto)</td>
+                            </tr>
+                        }
+                        </tbody>
+                    </table>
+                </div>
+            }
+            break;
+
+        case "km":
+            <p class="text-body-secondary">
+                Le letture che inserisci con «Aggiorna». Il chilometraggio attuale è il più alto tra letture, interventi e controlli.
+            </p>
+            @if (dash.Letture.Count == 0)
+            {
+                <p>Nessuna lettura registrata.</p>
+            }
+            else
+            {
+                <ul class="list-group" style="max-width: 28rem;">
+                    @foreach (var l in dash.Letture)
+                    {
+                        <li class="list-group-item d-flex justify-content-between align-items-center">
+                            <span>@l.Data.ToString("dd/MM/yyyy")</span>
+                            <span class="d-flex align-items-center gap-2">
+                                <span class="fw-semibold">@Km(l.Km)</span>
+                                <button class="btn btn-sm btn-link p-0 text-danger" title="Elimina"
+                                        @onclick="@(() => ChiediConferma($"Eliminare la lettura di {Km(l.Km)} del {l.Data:dd/MM/yyyy}?", () => Api.EliminaKmAsync(l.Id)))">
+                                    <span class="bi bi-trash"></span>
+                                </button>
+                            </span>
+                        </li>
+                    }
+                </ul>
+            }
+            break;
+    }
+}
+
+@* Auto: dati e intervallo del tagliando *@
+@if (formVeicolo is not null)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog modal-dialog-centered modal-lg">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">@(formVeicolo.Id is null ? "Nuova auto" : "Modifica auto")</h5>
+                    <button type="button" class="btn-close" @onclick="() => formVeicolo = null"></button>
+                </div>
+                <div class="modal-body">
+                    <Errori Elenco="erroriForm" />
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <label class="form-label">Nome</label>
+                            <input class="form-control" @bind="formVeicolo.Nome" placeholder="es. La Panda" />
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Targa</label>
+                            <input class="form-control text-uppercase" @bind="formVeicolo.Targa" />
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Marca</label>
+                            <input class="form-control" @bind="formVeicolo.Marca" />
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Modello</label>
+                            <input class="form-control" @bind="formVeicolo.Modello" />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label">Anno</label>
+                            <input type="number" class="form-control" @bind="formVeicolo.Anno" />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label">Alimentazione</label>
+                            <input class="form-control" @bind="formVeicolo.Alimentazione" list="alimentazioni" />
+                            <datalist id="alimentazioni">
+                                <option value="Benzina"></option><option value="Diesel"></option><option value="GPL"></option>
+                                <option value="Metano"></option><option value="Ibrida"></option><option value="Elettrica"></option>
+                            </datalist>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label">Prima immatricolazione</label>
+                            <input type="date" class="form-control" @bind="formVeicolo.DataImmatricolazione" />
+                            <div class="form-text">Serve per la prima revisione (dopo 4 anni).</div>
+                        </div>
+                        <div class="col-12"><h6 class="mb-0 mt-2">Carta di circolazione</h6></div>
+                        <div class="col-md-8">
+                            <label class="form-label">Numero di telaio (E)</label>
+                            <input class="form-control font-monospace text-uppercase" maxlength="17" @bind="formVeicolo.Telaio" />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label">Colore (R)</label>
+                            <input class="form-control" @bind="formVeicolo.Colore" />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label">Cilindrata cm³ (P.1)</label>
+                            <input type="number" class="form-control" @bind="formVeicolo.Cilindrata" />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label">Potenza kW (P.2)</label>
+                            <input type="number" class="form-control" @bind="formVeicolo.PotenzaKw" />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label">Posti (S.1)</label>
+                            <input type="number" class="form-control" @bind="formVeicolo.Posti" />
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Classe ambientale (V.9)</label>
+                            <input class="form-control" @bind="formVeicolo.ClasseAmbientale" placeholder="es. Euro 6D" />
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Pneumatici</label>
+                            <input class="form-control" @bind="formVeicolo.Pneumatici" placeholder="es. 175/65 R14 82T" />
+                        </div>
+                        <div class="col-12"><h6 class="mb-0 mt-2">Manutenzione</h6></div>
+                        <div class="col-12">
+                            <label class="form-label">Tagliando ogni</label>
+                            <div class="input-group" style="max-width: 28rem;">
+                                <input type="number" class="form-control" @bind="formVeicolo.TagliandoOgniKm" />
+                                <span class="input-group-text">km o</span>
+                                <input type="number" class="form-control" @bind="formVeicolo.TagliandoOgniMesi" />
+                                <span class="input-group-text">mesi</span>
+                            </div>
+                            <div class="form-text">Scade al primo dei due. Lascia vuoto un campo per non usarlo.</div>
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label">Note</label>
+                            <textarea class="form-control" rows="2" @bind="formVeicolo.Note"></textarea>
+                        </div>
+                        @if (formVeicolo.Id is not null)
+                        {
+                            <div class="col-12 form-check ms-1">
+                                <input class="form-check-input" type="checkbox" id="veicolo-attivo" @bind="formVeicolo.Attivo" />
+                                <label class="form-check-label" for="veicolo-attivo">Ancora mia (togli la spunta se l'hai venduta: resta lo storico)</label>
+                            </div>
+                        }
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    @if (formVeicolo.Id is { } idVeicolo)
+                    {
+                        <button class="btn btn-outline-danger me-auto"
+                                @onclick="@(() => { formVeicolo = null; ChiediConferma("Eliminare l'auto con tutto il suo storico? Non si può annullare.", () => Api.EliminaVeicoloAsync(idVeicolo), veicoloEliminato: true); })">
+                            Elimina auto
+                        </button>
+                    }
+                    <button class="btn btn-secondary" @onclick="() => formVeicolo = null">Annulla</button>
+                    <button class="btn btn-primary" @onclick="SalvaVeicoloAsync" disabled="@salvataggio">Salva</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@* Intervento *@
+@if (formIntervento is not null)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog modal-dialog-centered modal-lg">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">@(formIntervento.Id is null ? "Nuovo intervento" : "Modifica intervento")</h5>
+                    <button type="button" class="btn-close" @onclick="() => formIntervento = null"></button>
+                </div>
+                <div class="modal-body" style="max-height: 70vh; overflow-y: auto;">
+                    <Errori Elenco="erroriForm" />
+                    <div class="row g-3">
+                        <div class="col-md-4">
+                            <label class="form-label">Tipo</label>
+                            <select class="form-select" @bind="formIntervento.Tipo">
+                                @foreach (var t in Enum.GetValues<TipoIntervento>())
+                                {
+                                    <option value="@t">@NomeTipo(t)</option>
+                                }
+                            </select>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label">Data</label>
+                            <input type="date" class="form-control" @bind="formIntervento.Data" />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label">Km</label>
+                            <input type="number" class="form-control" @bind="formIntervento.Km" />
+                        </div>
+                        <div class="col-md-8">
+                            <label class="form-label">@(formIntervento.Tipo is TipoIntervento.Assicurazione ? "Compagnia" : "Dove")</label>
+                            <input class="form-control" @bind="formIntervento.Luogo" />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label">Costo (€)</label>
+                            <InputImporto class="form-control" @bind-Value="formIntervento.Costo" />
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label">Cosa è stato fatto</label>
+                            <input class="form-control" @bind="formIntervento.Descrizione" placeholder="@SuggerimentoDescrizione(formIntervento.Tipo)" />
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Esito</label>
+                            <input class="form-control" @bind="formIntervento.Esito" placeholder="@(formIntervento.Tipo is TipoIntervento.Revisione ? "es. Regolare" : "")" />
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Valido fino al</label>
+                            <input type="date" class="form-control" @bind="formIntervento.ValidoFino" />
+                            <div class="form-text">@AiutoValidoFino(formIntervento.Tipo)</div>
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label">Note</label>
+                            <textarea class="form-control" rows="2" @bind="formIntervento.Note"></textarea>
+                        </div>
+                    </div>
+                    <p class="small text-body-secondary mt-3 mb-0">
+                        Il costo resta qui: se vuoi vederlo anche nelle statistiche registra il pagamento in Movimenti con la categoria «Auto».
+                    </p>
+                </div>
+                <div class="modal-footer">
+                    <button class="btn btn-secondary" @onclick="() => formIntervento = null">Annulla</button>
+                    <button class="btn btn-primary" @onclick="SalvaInterventoAsync" disabled="@salvataggio">Salva</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@* Giro di controlli *@
+@if (formControllo is not null)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog modal-dialog-centered modal-lg">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">Nuovo controllo</h5>
+                    <button type="button" class="btn-close" @onclick="() => formControllo = null"></button>
+                </div>
+                <div class="modal-body" style="max-height: 70vh; overflow-y: auto;">
+                    <Errori Elenco="erroriForm" />
+                    <div class="row g-3 mb-3">
+                        <div class="col-md-6">
+                            <label class="form-label">Data</label>
+                            <input type="date" class="form-control" @bind="formControllo.Data" />
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Km</label>
+                            <input type="number" class="form-control" @bind="formControllo.Km" />
+                        </div>
+                    </div>
+
+                    <p class="small text-body-secondary">Segna solo le voci che hai controllato: le altre restano col loro ultimo esito.</p>
+
+                    @foreach (var e in formControllo.Voci)
+                    {
+                        <div class="border rounded p-2 mb-2">
+                            <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+                                <span class="fw-semibold">@e.Nome</span>
+                                <div class="btn-group btn-group-sm">
+                                    @foreach (var esito in Enum.GetValues<EsitoControllo>())
+                                    {
+                                        <button type="button" class="btn @(e.Esito == esito ? $"btn-{ColoreEsito(esito)}" : $"btn-outline-{ColoreEsito(esito)}")"
+                                                @onclick="() => e.Esito = e.Esito == esito ? null : esito">
+                                            @NomeEsito(esito)
+                                        </button>
+                                    }
+                                </div>
+                            </div>
+                            @if (e.Esito is not null and not EsitoControllo.Ok)
+                            {
+                                <input class="form-control form-control-sm mt-2" placeholder="Cosa hai notato" @bind="e.Nota" />
+                            }
+                        </div>
+                    }
+
+                    <label class="form-label mt-2">Note</label>
+                    <textarea class="form-control" rows="2" @bind="formControllo.Note"></textarea>
+                </div>
+                <div class="modal-footer">
+                    <button class="btn btn-outline-success me-auto" @onclick="() => formControllo.Voci.ForEach(v => v.Esito ??= EsitoControllo.Ok)">
+                        Tutto il resto ok
+                    </button>
+                    <button class="btn btn-secondary" @onclick="() => formControllo = null">Annulla</button>
+                    <button class="btn btn-primary" @onclick="RegistraControlloAsync" disabled="@salvataggio">Salva</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@* Oggetto a bordo *@
+@if (formOggetto is not null)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">@(formOggetto.Id is null ? "Nuovo oggetto" : "Modifica oggetto")</h5>
+                    <button type="button" class="btn-close" @onclick="() => formOggetto = null"></button>
+                </div>
+                <div class="modal-body">
+                    <Errori Elenco="erroriForm" />
+                    <div class="mb-3">
+                        <label class="form-label">Nome</label>
+                        <input class="form-control" @bind="formOggetto.Nome" placeholder="es. Estintore" />
+                    </div>
+                    <div class="mb-3">
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" id="ogg-scade" @bind="formOggetto.HaScadenza" />
+                            <label class="form-check-label" for="ogg-scade">Ha una scadenza</label>
+                            <div class="form-text mt-0">Per esempio il kit di pronto soccorso o l'estintore; una torcia o la dashcam no.</div>
+                        </div>
+                        @if (formOggetto.HaScadenza)
+                        {
+                            <input type="date" class="form-control mt-2" @bind="formOggetto.Scadenza" />
+                        }
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Note</label>
+                        <input class="form-control" @bind="formOggetto.Note" />
+                    </div>
+                    <div class="form-check">
+                        <input class="form-check-input" type="checkbox" id="ogg-presente" @bind="formOggetto.Presente" />
+                        <label class="form-check-label" for="ogg-presente">È in macchina</label>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button class="btn btn-secondary" @onclick="() => formOggetto = null">Annulla</button>
+                    <button class="btn btn-primary" @onclick="SalvaOggettoAsync" disabled="@salvataggio">Salva</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@* Conferma di eliminazione, comune a tutte le sezioni *@
+@if (conferma is not null)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">Conferma</h5>
+                    <button type="button" class="btn-close" @onclick="() => conferma = null"></button>
+                </div>
+                <div class="modal-body">
+                    <Errori Elenco="erroriForm" />
+                    <p class="mb-0">@conferma.Messaggio</p>
+                </div>
+                <div class="modal-footer">
+                    <button class="btn btn-secondary" @onclick="() => conferma = null">Annulla</button>
+                    <button class="btn btn-danger" @onclick="ConfermaAsync" disabled="@salvataggio">Elimina</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private static readonly System.Globalization.CultureInfo Italiano = new("it-IT");
+
+    private static readonly (string Scheda, string Nome, string Icona)[] Schede =
+    [
+        ("interventi", "Interventi", "bi-tools"),
+        ("controlli", "Controlli", "bi-clipboard-check"),
+        ("oggetti", "Oggetti a bordo", "bi-box-seam"),
+        ("km", "Chilometraggio", "bi-speedometer2"),
+        ("statistiche", "Statistiche", "bi-graph-up")
+    ];
+
+    private List<VeicoloDto>? veicoli;
+    private int? veicoloId;
+    private DashboardVeicoloDto? dash;
+    private string schedaAttiva = "interventi";
+    private StatisticheVeicoloDto? statistiche;
+
+    /// <summary>
+    /// Cambia a ogni caricamento, così i grafici vengono ricreati con i dati nuovi.
+    /// </summary>
+    private int chiaveGrafici;
+
+    // Ogni grafico deve avere la sua istanza di opzioni.
+    private readonly ApexChartOptions<AnnoVeicoloDto> opzioniSpese = OpzioniGrafico<AnnoVeicoloDto>(impilato: true, FormatoEuro);
+    private readonly ApexChartOptions<PuntoKmDto> opzioniKm = OpzioniGrafico<PuntoKmDto>(impilato: false, FormatoKm, date: true);
+    private string? errore;
+    private bool salvataggio;
+    private List<string>? erroriForm;
+
+    private int? nuoviKm;
+    private string? erroreKm;
+
+    private bool gestioneVoci;
+    private int? voceInModifica;
+    private string? nomeVoce;
+    private string? nuovaVoce;
+    private string? erroreVoce;
+
+    private FormVeicolo? formVeicolo;
+    private FormIntervento? formIntervento;
+    private FormControllo? formControllo;
+    private FormOggetto? formOggetto;
+    private Conferma? conferma;
+
+    private static DateOnly Oggi => DateOnly.FromDateTime(DateTime.Today);
+
+    protected override async Task OnInitializedAsync() => await CaricaAsync();
+
+    /// <summary>
+    /// Ricarica l'elenco delle auto e la dashboard di quella scelta (la prima, se quella scelta non c'è più).
+    /// </summary>
+    private async Task CaricaAsync()
+    {
+        try
+        {
+            errore = null;
+            veicoli = await Api.GetVeicoliAsync();
+
+            if (veicoloId is null || veicoli.All(v => v.Id != veicoloId))
+                veicoloId = veicoli.FirstOrDefault()?.Id;
+
+            dash = veicoloId is { } id ? await Api.GetDashboardAsync(id) : null;
+
+            statistiche = null;
+            if (schedaAttiva == "statistiche")
+                await CaricaStatisticheAsync();
+        }
+        catch (HttpRequestException)
+        {
+            errore = "Impossibile caricare i dati dell'auto: l'API non risponde.";
+        }
+    }
+
+    private async Task ApriSchedaAsync(string scheda)
+    {
+        schedaAttiva = scheda;
+        if (scheda == "statistiche" && statistiche is null)
+            await CaricaStatisticheAsync();
+    }
+
+    private async Task CaricaStatisticheAsync()
+    {
+        if (dash is null)
+            return;
+
+        statistiche = await Api.GetStatisticheAsync(dash.Veicolo.Id);
+        chiaveGrafici++;
+    }
+
+    private async Task CambiaVeicoloAsync(ChangeEventArgs e)
+    {
+        veicoloId = int.Parse(e.Value!.ToString()!);
+        await CaricaAsync();
+    }
+
+    /// <summary>
+    /// Esegue un salvataggio: se va a buon fine chiude il form e ricarica, altrimenti mostra gli errori.
+    /// </summary>
+    private async Task<bool> EseguiAsync(Func<Task<EsitoSalvataggio>> azione)
+    {
+        salvataggio = true;
+        erroriForm = null;
+        try
+        {
+            var esito = await azione();
+            if (!esito.Successo)
+            {
+                erroriForm = esito.Errori;
+                return false;
+            }
+
+            await CaricaAsync();
+            return true;
+        }
+        catch (HttpRequestException)
+        {
+            erroriForm = ["Salvataggio non riuscito: l'API non risponde."];
+            return false;
+        }
+        finally
+        {
+            salvataggio = false;
+        }
+    }
+
+    #region Chilometraggio e checklist
+
+    private async Task AggiungiKmAsync()
+    {
+        if (nuoviKm is not { } km || dash is null)
+            return;
+
+        if (await EseguiAsync(() => Api.AggiungiKmAsync(new AggiungiLetturaKmCommand(dash.Veicolo.Id, Oggi, km))))
+        {
+            nuoviKm = null;
+            erroreKm = null;
+        }
+        else
+        {
+            erroreKm = string.Join(" ", erroriForm ?? []);
+            erroriForm = null;
+        }
+    }
+
+    private async Task SalvaVoceAsync(int? id)
+    {
+        if (dash is null)
+            return;
+
+        var nome = id is null ? nuovaVoce : nomeVoce;
+        if (await EseguiAsync(() => Api.SalvaVoceAsync(new SalvaVoceControlloCommand(id, dash.Veicolo.Id, nome ?? ""))))
+        {
+            nuovaVoce = null;
+            voceInModifica = null;
+            erroreVoce = null;
+        }
+        else
+        {
+            erroreVoce = string.Join(" ", erroriForm ?? []);
+            erroriForm = null;
+        }
+    }
+
+    private async Task CambiaPresenzaAsync(OggettoDto o)
+    {
+        if (dash is null)
+            return;
+
+        await EseguiAsync(() => Api.SalvaOggettoAsync(new SalvaOggettoCommand(o.Id, dash.Veicolo.Id, o.Nome, !o.Presente, o.Scadenza, o.Note)));
+        if (erroriForm is not null)
+            errore = string.Join(" ", erroriForm);
+    }
+
+    #endregion
+
+    #region Form
+
+    private void ApriVeicolo(VeicoloDto? v)
+    {
+        erroriForm = null;
+        formVeicolo = v is null
+            ? new FormVeicolo { TagliandoOgniKm = 30_000, TagliandoOgniMesi = 12 }
+            : new FormVeicolo
+            {
+                Id = v.Id, Nome = v.Nome, Marca = v.Marca, Modello = v.Modello, Targa = v.Targa, Anno = v.Anno,
+                Alimentazione = v.Alimentazione, DataImmatricolazione = v.DataImmatricolazione,
+                TagliandoOgniKm = v.TagliandoOgniKm, TagliandoOgniMesi = v.TagliandoOgniMesi, Note = v.Note, Attivo = v.Attivo,
+                Telaio = v.Libretto.Telaio, Cilindrata = v.Libretto.Cilindrata, PotenzaKw = v.Libretto.PotenzaKw, Posti = v.Libretto.Posti,
+                ClasseAmbientale = v.Libretto.ClasseAmbientale, Pneumatici = v.Libretto.Pneumatici, Colore = v.Libretto.Colore
+            };
+    }
+
+    private async Task SalvaVeicoloAsync()
+    {
+        var f = formVeicolo!;
+        var nuova = f.Id is null;
+        var command = new SalvaVeicoloCommand(f.Id, f.Nome ?? "", f.Marca, f.Modello, f.Targa, f.Anno, f.Alimentazione,
+            f.DataImmatricolazione, f.TagliandoOgniKm, f.TagliandoOgniMesi, f.Note, f.Attivo,
+            new LibrettoDto(f.Telaio, f.Cilindrata, f.PotenzaKw, f.Posti, f.ClasseAmbientale, f.Pneumatici, f.Colore));
+
+        var idPrima = veicoli?.Select(v => v.Id).ToHashSet() ?? [];
+        if (await EseguiAsync(() => Api.SalvaVeicoloAsync(command)))
+        {
+            formVeicolo = null;
+            if (nuova && veicoli?.FirstOrDefault(v => !idPrima.Contains(v.Id)) is { } creata)
+            {
+                veicoloId = creata.Id;
+                await CaricaAsync();
+            }
+        }
+    }
+
+    private void ApriIntervento(InterventoDto? i, TipoIntervento tipo)
+    {
+        erroriForm = null;
+        formIntervento = i is null
+            ? new FormIntervento
+            {
+                Tipo = tipo,
+                Data = Oggi,
+                Km = dash?.KmAttuali,
+                ValidoFino = tipo is TipoIntervento.Assicurazione or TipoIntervento.Bollo ? Oggi.AddYears(1) : null
+            }
+            : new FormIntervento
+            {
+                Id = i.Id, Tipo = i.Tipo, Data = i.Data, Km = i.Km, Luogo = i.Luogo, Costo = i.Costo ?? 0,
+                Descrizione = i.Descrizione, Esito = i.Esito, ValidoFino = i.ValidoFino, Note = i.Note
+            };
+    }
+
+    private async Task SalvaInterventoAsync()
+    {
+        var f = formIntervento!;
+        var command = new SalvaInterventoCommand(f.Id, dash!.Veicolo.Id, f.Tipo, f.Data, f.Km, f.Luogo,
+            f.Costo == 0 ? null : f.Costo, f.Descrizione, f.Esito, f.ValidoFino, f.Note);
+
+        if (await EseguiAsync(() => Api.SalvaInterventoAsync(command)))
+            formIntervento = null;
+    }
+
+    private void ApriControllo()
+    {
+        erroriForm = null;
+        formControllo = new FormControllo
+        {
+            Data = Oggi,
+            Km = dash?.KmAttuali,
+            Voci = dash!.StatoControlli.Select(s => new FormEsito { VoceId = s.VoceId, Nome = s.Nome }).ToList()
+        };
+    }
+
+    private async Task RegistraControlloAsync()
+    {
+        var f = formControllo!;
+        var esiti = f.Voci.Where(v => v.Esito is not null)
+            .Select(v => new EsitoVoceDto(v.VoceId, v.Esito!.Value, v.Esito == EsitoControllo.Ok ? null : v.Nota))
+            .ToList();
+
+        if (await EseguiAsync(() => Api.RegistraControlloAsync(new RegistraControlloCommand(dash!.Veicolo.Id, f.Data, f.Km, f.Note, esiti))))
+            formControllo = null;
+    }
+
+    private void ApriOggetto(OggettoDto? o)
+    {
+        erroriForm = null;
+        formOggetto = o is null
+            ? new FormOggetto { Presente = true }
+            : new FormOggetto { Id = o.Id, Nome = o.Nome, Presente = o.Presente, HaScadenza = o.Scadenza is not null, Scadenza = o.Scadenza, Note = o.Note };
+    }
+
+    private async Task SalvaOggettoAsync()
+    {
+        var f = formOggetto!;
+        if (await EseguiAsync(() => Api.SalvaOggettoAsync(new SalvaOggettoCommand(f.Id, dash!.Veicolo.Id, f.Nome ?? "", f.Presente, f.HaScadenza ? f.Scadenza : null, f.Note))))
+            formOggetto = null;
+    }
+
+    private void ChiediConferma(string messaggio, Func<Task<EsitoSalvataggio>> azione, bool veicoloEliminato = false)
+    {
+        erroriForm = null;
+        conferma = new Conferma(messaggio, azione, veicoloEliminato);
+    }
+
+    private async Task ConfermaAsync()
+    {
+        var c = conferma!;
+        if (c.VeicoloEliminato)
+            veicoloId = null;
+
+        if (await EseguiAsync(c.Azione))
+            conferma = null;
+    }
+
+    #endregion
+
+    #region Testi e colori
+
+    private static string Euro(decimal importo) => importo.ToString("N2", Italiano) + " €";
+
+    private static string Km(int km) => km.ToString("N0", Italiano) + " km";
+
+    private static string EuroKm(decimal? costo) => costo is { } c ? c.ToString("N3", Italiano) + " €/km" : "—";
+
+    /// <summary>
+    /// Opzioni comuni ai grafici, come in Statistiche: sfondo trasparente, niente toolbar né etichette.
+    /// </summary>
+    private static ApexChartOptions<T> OpzioniGrafico<T>(bool impilato, string formato, bool date = false) where T : class => new()
+    {
+        Chart = new Chart
+        {
+            Background = "transparent",
+            FontFamily = "inherit",
+            Toolbar = new Toolbar { Show = false },
+            Zoom = new Zoom { Enabled = false },
+            Stacked = impilato
+        },
+        DataLabels = new DataLabels { Enabled = false },
+        Legend = new Legend { Position = LegendPosition.Top },
+        PlotOptions = new PlotOptions { Bar = new PlotOptionsBar { BorderRadius = 3 } },
+        Stroke = new Stroke { Width = 2, Curve = Curve.Straight },
+        Markers = new Markers { Size = 3 },
+        Xaxis = date ? new XAxis { Type = XAxisType.Datetime } : null,
+        Yaxis = [new YAxis { Labels = new YAxisLabels { Formatter = formato } }],
+        Tooltip = new Tooltip { Y = new TooltipY { Formatter = formato }, X = date ? new TooltipX { Format = "dd/MM/yyyy" } : null }
+    };
+
+    // Funzioni JavaScript eseguite dal browser.
+    private const string FormatoEuro = "function (v) { return v == null ? '' : Math.round(v).toLocaleString('it-IT') + ' €'; }";
+    private const string FormatoKm = "function (v) { return v == null ? '' : Math.round(v).toLocaleString('it-IT') + ' km'; }";
+
+    private static string ColoreTipo(TipoIntervento t) => t switch
+    {
+        TipoIntervento.Tagliando => "#0d6efd",
+        TipoIntervento.Revisione => "#6f42c1",
+        TipoIntervento.Assicurazione => "#198754",
+        TipoIntervento.Bollo => "#fd7e14",
+        TipoIntervento.Gomme => "#20c997",
+        TipoIntervento.Riparazione => "#dc3545",
+        _ => "#6c757d"
+    };
+
+    /// <summary>
+    /// Le voci della carta di circolazione nell'ordine del documento, col codice del campo.
+    /// </summary>
+    private static (string? Codice, string Etichetta, string? Valore)[] Libretto(VeicoloDto v) =>
+    [
+        ("A", "Targa", v.Targa),
+        ("B", "Prima immatricolazione", v.DataImmatricolazione?.ToString("dd/MM/yyyy")),
+        ("D.1", "Marca", v.Marca),
+        ("D.3", "Modello", v.Modello),
+        ("E", "Telaio", v.Libretto.Telaio),
+        ("P.1", "Cilindrata", v.Libretto.Cilindrata is { } cc ? $"{cc.ToString("N0", Italiano)} cm³" : null),
+        // 1 kW = 1,36 CV: i cavalli sono quelli che si usano a voce.
+        ("P.2", "Potenza", v.Libretto.PotenzaKw is { } kw ? $"{kw} kW ({Math.Round(kw * 1.35962m)} CV)" : null),
+        ("P.3", "Alimentazione", v.Alimentazione),
+        ("S.1", "Posti", v.Libretto.Posti?.ToString()),
+        ("V.9", "Classe ambientale", v.Libretto.ClasseAmbientale),
+        ("R", "Colore", v.Libretto.Colore),
+        (null, "Pneumatici", v.Libretto.Pneumatici)
+    ];
+
+    private static string NomeTipo(TipoIntervento t) => t switch
+    {
+        TipoIntervento.Tagliando => "Tagliando",
+        TipoIntervento.Revisione => "Revisione",
+        TipoIntervento.Assicurazione => "Assicurazione",
+        TipoIntervento.Bollo => "Bollo",
+        TipoIntervento.Gomme => "Gomme",
+        TipoIntervento.Riparazione => "Riparazione",
+        _ => "Altro"
+    };
+
+    private static string IconaTipo(TipoIntervento t) => t switch
+    {
+        TipoIntervento.Tagliando => "bi-wrench-adjustable",
+        TipoIntervento.Revisione => "bi-patch-check",
+        TipoIntervento.Assicurazione => "bi-shield-check",
+        TipoIntervento.Bollo => "bi-bank",
+        TipoIntervento.Gomme => "bi-circle",
+        TipoIntervento.Riparazione => "bi-tools",
+        _ => "bi-three-dots"
+    };
+
+    private static string SuggerimentoDescrizione(TipoIntervento t) => t switch
+    {
+        TipoIntervento.Tagliando => "es. Olio, filtro olio, filtro aria e abitacolo",
+        TipoIntervento.Gomme => "es. Cambio con le invernali",
+        TipoIntervento.Riparazione => "es. Sostituzione pastiglie freni",
+        _ => ""
+    };
+
+    private static string AiutoValidoFino(TipoIntervento t) => t switch
+    {
+        TipoIntervento.Assicurazione or TipoIntervento.Bollo => "Da qui parte la prossima scadenza.",
+        TipoIntervento.Revisione => "Vuoto: la prossima è tra 2 anni.",
+        TipoIntervento.Tagliando => "Vuoto: si usa l'intervallo dell'auto (km o mesi).",
+        _ => "Facoltativo."
+    };
+
+    private static string NomeStato(StatoScadenza s) => s switch
+    {
+        StatoScadenza.Ok => "In regola",
+        StatoScadenza.InArrivo => "In arrivo",
+        StatoScadenza.Scaduta => "Scaduta",
+        _ => "Da registrare"
+    };
+
+    private static string ColoreStato(StatoScadenza s) => s switch
+    {
+        StatoScadenza.Ok => "success",
+        StatoScadenza.InArrivo => "warning",
+        StatoScadenza.Scaduta => "danger",
+        _ => "secondary"
+    };
+
+    private static string NomeEsito(EsitoControllo? e) => e switch
+    {
+        EsitoControllo.Ok => "Ok",
+        EsitoControllo.DaTenereDOcchio => "Da tenere d'occhio",
+        EsitoControllo.DaSistemare => "Da sistemare",
+        _ => "Mai controllato"
+    };
+
+    private static string ColoreEsito(EsitoControllo? e) => e switch
+    {
+        EsitoControllo.Ok => "success",
+        EsitoControllo.DaTenereDOcchio => "warning",
+        EsitoControllo.DaSistemare => "danger",
+        _ => "secondary"
+    };
+
+    #endregion
+
+    private class FormVeicolo
+    {
+        public int? Id { get; set; }
+        public string? Nome { get; set; }
+        public string? Marca { get; set; }
+        public string? Modello { get; set; }
+        public string? Targa { get; set; }
+        public int? Anno { get; set; }
+        public string? Alimentazione { get; set; }
+        public DateOnly? DataImmatricolazione { get; set; }
+        public int? TagliandoOgniKm { get; set; }
+        public int? TagliandoOgniMesi { get; set; }
+        public string? Note { get; set; }
+        public bool Attivo { get; set; } = true;
+        public string? Telaio { get; set; }
+        public int? Cilindrata { get; set; }
+        public int? PotenzaKw { get; set; }
+        public int? Posti { get; set; }
+        public string? ClasseAmbientale { get; set; }
+        public string? Pneumatici { get; set; }
+        public string? Colore { get; set; }
+    }
+
+    private class FormIntervento
+    {
+        public int? Id { get; set; }
+        public TipoIntervento Tipo { get; set; }
+        public DateOnly Data { get; set; }
+        public int? Km { get; set; }
+        public string? Luogo { get; set; }
+        public decimal Costo { get; set; }
+        public string? Descrizione { get; set; }
+        public string? Esito { get; set; }
+        public DateOnly? ValidoFino { get; set; }
+        public string? Note { get; set; }
+    }
+
+    private class FormControllo
+    {
+        public DateOnly Data { get; set; }
+        public int? Km { get; set; }
+        public string? Note { get; set; }
+        public List<FormEsito> Voci { get; set; } = [];
+    }
+
+    private class FormEsito
+    {
+        public int VoceId { get; init; }
+        public string Nome { get; init; } = "";
+        public EsitoControllo? Esito { get; set; }
+        public string? Nota { get; set; }
+    }
+
+    private class FormOggetto
+    {
+        public int? Id { get; set; }
+        public string? Nome { get; set; }
+        public bool Presente { get; set; }
+        public bool HaScadenza { get; set; }
+        public DateOnly? Scadenza { get; set; }
+        public string? Note { get; set; }
+    }
+
+    private record Conferma(string Messaggio, Func<Task<EsitoSalvataggio>> Azione, bool VeicoloEliminato);
+}

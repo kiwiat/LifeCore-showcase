@@ -1,0 +1,86 @@
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+    branches: [master]
+
+# Il token della pipeline legge soltanto (audit S-11).
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+
+    # Valori validi solo per il database usa e getta di questa pipeline.
+    env:
+      SA_PASSWORD: "Ci_Password_123!"
+      ConnectionStrings__DefaultConnection: "Server=localhost,1433;Database=LifeCoreDb;User Id=sa;Password=Ci_Password_123!;TrustServerCertificate=True"
+      Jwt__Key: "chiave-ci-solo-per-test-almeno-32-byte-0123456789"
+      Jwt__Issuer: "LifeCore.CI"
+      Jwt__Audience: "LifeCore.CI"
+      Identity__AdminEmail: "admin@ci.local"
+      Identity__AdminPassword: "CiAdmin123"
+      DOTNET_NOLOGO: true
+
+    services:
+      sqlserver:
+        # Fissata per digest (2022, agosto 2026): un tag mobile cambierebbe immagine senza avviso.
+        # Da aggiornare a mano (docker image inspect … RepoDigests) insieme a quella dei due computer.
+        image: mcr.microsoft.com/mssql/server:2022-latest@sha256:4402d880dd4c34bfa7d8705e56a86cd6c88da80a1f6bbbe741f999e76264a090
+        env:
+          ACCEPT_EULA: "Y"
+          MSSQL_SA_PASSWORD: "Ci_Password_123!"
+        ports:
+          - 1433:1433
+
+    steps:
+      # Azioni fissate per SHA del commit, non per tag (un tag si può spostare).
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        with:
+          dotnet-version: 10.0.x
+
+      # Gli warning (comprese le vulnerabilità note dei pacchetti) fanno fallire la build.
+      - name: Restore
+        run: dotnet restore LifeCore.sln -warnaserror
+
+      - name: Build
+        run: dotnet build LifeCore.sln --no-restore --configuration Release -warnaserror
+
+      - name: Attesa SQL Server
+        run: |
+          container="${{ job.services.sqlserver.id }}"
+          for i in $(seq 1 30); do
+            if docker exec "$container" /opt/mssql-tools18/bin/sqlcmd \
+                -S localhost -U sa -P "$SA_PASSWORD" -C -Q "SELECT 1" > /dev/null 2>&1; then
+              echo "SQL Server pronto."
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "SQL Server non si è avviato in tempo."
+          exit 1
+
+      - name: Migrazioni database
+        run: |
+          dotnet tool install --global dotnet-ef --version 10.*
+          dotnet ef database update --project LifeCore --configuration Release --no-build
+
+      - name: Test
+        run: >
+          dotnet test LifeCoreTests/LifeCoreTests.csproj --no-build --configuration Release
+          --collect:"XPlat Code Coverage" --results-directory TestResults/ci
+
+      # Copertura scaricabile dalla pagina della run (audit Q-01).
+      - name: Report di copertura
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: copertura
+          path: TestResults/ci/**/coverage.cobertura.xml
+          if-no-files-found: ignore
+          retention-days: 14

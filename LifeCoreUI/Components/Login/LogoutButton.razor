@@ -1,0 +1,17 @@
+@using LifeCoreUI.Providers
+@inject CustomAuthStateProvider AuthState
+@inject NavigationManager Navigation
+
+<button class="btn btn-outline-secondary btn-sm"
+        @onclick="LogoutAsync">
+    Esci
+</button>
+
+@code {
+    private async Task LogoutAsync()
+    {
+        await AuthState.ClearAuthenticationAsync();
+
+        Navigation.NavigateTo("/login", forceLoad: true);
+    }
+}

@@ -1,0 +1,125 @@
+@page "/login"
+@using LifeCoreUI.Providers
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
+@using LifeCoreUI.Services
+@attribute [AllowAnonymous]
+@layout LoginLayout
+@inject AuthApiClient AuthApi
+@inject CustomAuthStateProvider AuthState
+@inject NavigationManager Navigation
+@inject TokenService TokenService
+
+<PageTitle>Accedi - LifeCore</PageTitle>
+
+<div class="login-container">
+    <div class="login-card">
+        <h1>LifeCore</h1>
+        <p class="text-muted">Accedi al tuo account</p>
+
+        <EditForm Model="_model" OnValidSubmit="LoginAsync">
+            <DataAnnotationsValidator />
+            <ValidationSummary />
+
+            <div class="mb-3">
+                <label for="email" class="form-label">Email</label>
+                <InputText id="email"
+                           class="form-control"
+                           @bind-Value="_model.Email"
+                           autocomplete="username" />
+            </div>
+
+            <div class="mb-3">
+                <label for="password" class="form-label">Password</label>
+                <InputText id="password"
+                           type="password"
+                           class="form-control"
+                           @bind-Value="_model.Password"
+                           autocomplete="current-password" />
+            </div>
+
+            @if (!string.IsNullOrWhiteSpace(_error))
+            {
+                <div class="alert alert-danger" role="alert">
+                    @_error
+                </div>
+            }
+
+            <button type="submit"
+                    class="btn btn-primary w-100"
+                    disabled="@_loading">
+                @(_loading ? "Accesso in corso..." : "Accedi")
+            </button>
+        </EditForm>
+    </div>
+</div>
+
+@code {
+    private readonly LoginFormModel _model = new();
+    private string? _error;
+    private bool _loading;
+
+    private async Task LoginAsync()
+    {
+        _loading = true;
+        _error = null;
+
+        try
+        {
+            var response = await AuthApi.LoginAsync(
+                new LoginRequestDto(
+                    _model.Email,
+                    _model.Password));
+
+            if (response is null)
+            {
+                _error = "Email o password non valide.";
+                return;
+            }
+            
+            await TokenService.SetTokenAsync(
+                response.AccessToken,
+                response.ExpiresAt);
+            
+            var user = await AuthApi.GetCurrentUserAsync(
+                response.AccessToken);
+
+            if (user is null)
+            {
+                await TokenService.ClearAsync();
+                _error = "Non è stato possibile recuperare il profilo.";
+                return;
+            }
+
+            AuthState.SetAuthenticatedUser(user);
+
+            var destination = user.Roles.Contains("Ospite")
+                ? "/fatture"
+                : "/dashboard";
+
+            Navigation.NavigateTo(destination, forceLoad: false);
+        }
+        catch (TroppiTentativiException ex)
+        {
+            _error = ex.Message;
+        }
+        catch (HttpRequestException)
+        {
+            _error = "Impossibile contattare il server.";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private sealed class LoginFormModel
+    {
+        [System.ComponentModel.DataAnnotations.Required]
+        [System.ComponentModel.DataAnnotations.EmailAddress]
+        public string Email { get; set; } = string.Empty;
+
+        [System.ComponentModel.DataAnnotations.Required]
+        public string Password { get; set; } = string.Empty;
+    }
+}

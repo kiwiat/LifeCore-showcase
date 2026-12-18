@@ -1,0 +1,431 @@
+@page "/utenti"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Roles = "Admin")]
+@using LifeCoreUI.Models.Users
+@using LifeCoreUI.Services
+@inject UserApiClient Api
+
+<PageTitle>Gestione utenti</PageTitle>
+
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <h1 class="mb-0">Gestione utenti</h1>
+
+    @if (!mostraForm)
+    {
+        <button class="btn btn-success" @onclick="ApriForm">
+            Nuovo utente
+        </button>
+    }
+</div>
+
+@if (errore is not null)
+{
+    <div class="alert alert-danger">@errore</div>
+}
+
+@if (!mostraForm)
+{
+    <div class="card mb-3">
+        <div class="card-body">
+            <div class="row g-3">
+                <div class="col-md-4">
+                    <label class="form-label">Ricerca</label>
+                    <input class="form-control"
+                           @bind="ricerca"
+                           placeholder="Email o username" />
+                </div>
+
+                <div class="col-md-2">
+                    <label class="form-label">Ruolo</label>
+                    <select class="form-select" @bind="filtroRuolo">
+                        <option value="">Tutti</option>
+                        <option value="Admin">Admin</option>
+                        <option value="Ospite">Ospite</option>
+                    </select>
+                </div>
+
+                <div class="col-md-2">
+                    <label class="form-label">Email</label>
+                    <select class="form-select" @bind="filtroEmail">
+                        <option value="">Tutte</option>
+                        <option value="true">Confermata</option>
+                        <option value="false">Non confermata</option>
+                    </select>
+                </div>
+
+                <div class="col-md-2">
+                    <label class="form-label">Ordina per</label>
+                    <select class="form-select" @bind="ordinaPer">
+                        <option value="Email">Email</option>
+                        <option value="UserName">Username</option>
+                    </select>
+                </div>
+
+                <div class="col-md-2">
+                    <label class="form-label">Direzione</label>
+                    <select class="form-select" @bind="direzione">
+                        <option value="Asc">Crescente</option>
+                        <option value="Desc">Decrescente</option>
+                    </select>
+                </div>
+
+                <div class="col-12 d-flex justify-content-end gap-2">
+                    <button class="btn btn-secondary"
+                            @onclick="ResetFiltriAsync">
+                        Reset
+                    </button>
+
+                    <button class="btn btn-primary"
+                            @onclick="CaricaAsync">
+                        Applica filtri
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@if (mostraForm)
+{
+    <div class="modal fade show d-block"
+         tabindex="-1"
+         style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <EditForm Model="form" OnValidSubmit="CreaAsync">
+                    <div class="modal-header">
+                        <h5 class="modal-title">Nuovo utente</h5>
+                        <button type="button"
+                                class="btn-close"
+                                @onclick="ChiudiForm"
+                                disabled="@salvataggio">
+                        </button>
+                    </div>
+
+                    <div class="modal-body">
+                        @if (erroriForm.Count > 0)
+                        {
+                            <div class="alert alert-danger">
+                                <ul class="mb-0">
+                                    @foreach (var messaggio in erroriForm)
+                                    {
+                                        <li>@messaggio</li>
+                                    }
+                                </ul>
+                            </div>
+                        }
+
+                        <div class="mb-3">
+                            <label class="form-label">Email</label>
+                            <InputText class="form-control"
+                                       type="email"
+                                       @bind-Value="form.Email" />
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label">Password</label>
+                            <InputText class="form-control"
+                                       type="password"
+                                       @bind-Value="form.Password" />
+                        </div>
+
+                        <p class="text-muted mb-0">
+                            Il nuovo utente verrà creato con il ruolo Ospite.
+                        </p>
+                    </div>
+
+                    <div class="modal-footer">
+                        <button type="button"
+                                class="btn btn-secondary"
+                                @onclick="ChiudiForm"
+                                disabled="@salvataggio">
+                            Annulla
+                        </button>
+
+                        <button type="submit"
+                                class="btn btn-primary"
+                                disabled="@salvataggio">
+                            Crea utente
+                        </button>
+                    </div>
+                </EditForm>
+            </div>
+        </div>
+    </div>
+}
+
+@if (utenti is null)
+{
+    <p>Caricamento...</p>
+}
+else if (utenti.Count == 0)
+{
+    <p>Nessun utente trovato.</p>
+}
+else
+{
+    <div class="table-responsive">
+        <table class="table align-middle">
+            <thead>
+                <tr>
+                    <th>Email</th>
+                    <th>Username</th>
+                    <th>Ruoli</th>
+                    <th>Email confermata</th>
+                    <th class="text-end">Azioni</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var utente in utenti)
+                {
+                    <tr @key="utente.Id">
+                        <td>@(utente.Email ?? "-")</td>
+                        <td>@(utente.UserName ?? "-")</td>
+                        <td>
+                            @if (utente.Roles.Count == 0)
+                            {
+                                <span>-</span>
+                            }
+                            else
+                            {
+                                @foreach (var ruolo in utente.Roles)
+                                {
+                                    <span class="badge bg-secondary me-1">
+                                        @ruolo
+                                    </span>
+                                }
+                            }
+                        </td>
+                        <td>
+                            @if (utente.EmailConfirmed)
+                            {
+                                <span class="badge bg-success">Confermata</span>
+                            }
+                            else
+                            {
+                                <span class="badge bg-warning text-dark">
+                                    Non confermata
+                                </span>
+                            }
+                        </td>
+                        <td class="text-end">
+                            <button class="btn btn-danger btn-sm"
+                                    @onclick="() => ChiediEliminazione(utente)"
+                                    disabled="@eliminazioneInCorso">
+                                Elimina
+                            </button>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+
+@if (utenteDaEliminare is not null)
+{
+    <div class="modal fade show d-block"
+         tabindex="-1"
+         style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">Elimina utente</h5>
+                    <button type="button"
+                            class="btn-close"
+                            @onclick="AnnullaEliminazione"
+                            disabled="@eliminazioneInCorso">
+                    </button>
+                </div>
+
+                <div class="modal-body">
+                    <p>
+                        Vuoi davvero eliminare
+                        <strong>@(utenteDaEliminare.Email ?? utenteDaEliminare.UserName)</strong>?
+                    </p>
+                    <p class="text-muted mb-0">
+                        L'operazione non può essere annullata.
+                    </p>
+                </div>
+
+                <div class="modal-footer">
+                    <button class="btn btn-secondary"
+                            @onclick="AnnullaEliminazione"
+                            disabled="@eliminazioneInCorso">
+                        Annulla
+                    </button>
+
+                    <button class="btn btn-danger"
+                            @onclick="ConfermaEliminazioneAsync"
+                            disabled="@eliminazioneInCorso">
+                        Elimina
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private List<UserDto>? utenti;
+    private string? errore;
+
+    private string ricerca = "";
+    private string filtroRuolo = "";
+    private string filtroEmail = "";
+    private string ordinaPer = "Email";
+    private string direzione = "Asc";
+
+    private bool mostraForm;
+    private bool salvataggio;
+    private bool eliminazioneInCorso;
+
+    private List<string> erroriForm = [];
+    private NuovoUtenteForm form = new();
+    private UserDto? utenteDaEliminare;
+
+    private sealed class NuovoUtenteForm
+    {
+        public string Email { get; set; } = "";
+        public string Password { get; set; } = "";
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        await CaricaAsync();
+    }
+
+    private async Task CaricaAsync()
+    {
+        errore = null;
+
+        try
+        {
+            bool? emailConfermata = filtroEmail switch
+            {
+                "true" => true,
+                "false" => false,
+                _ => null
+            };
+
+            utenti = await Api.GetAllAsync(
+                ruolo: filtroRuolo,
+                ricerca: ricerca,
+                emailConfermata: emailConfermata,
+                ordinaPer: ordinaPer,
+                direzione: direzione);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            errore = "Sessione scaduta. Effettua nuovamente il login.";
+        }
+        catch (HttpRequestException ex)
+        {
+            errore = $"Impossibile recuperare gli utenti: {ex.Message}";
+        }
+    }
+
+    private async Task ResetFiltriAsync()
+    {
+        ricerca = "";
+        filtroRuolo = "";
+        filtroEmail = "";
+        ordinaPer = "Email";
+        direzione = "Asc";
+
+        await CaricaAsync();
+    }
+
+    private void ApriForm()
+    {
+        form = new NuovoUtenteForm();
+        erroriForm = [];
+        errore = null;
+        mostraForm = true;
+    }
+
+    private void ChiudiForm()
+    {
+        mostraForm = false;
+        erroriForm = [];
+    }
+
+    private async Task CreaAsync()
+    {
+        erroriForm = [];
+        errore = null;
+        salvataggio = true;
+
+        try
+        {
+            if (string.IsNullOrWhiteSpace(form.Email) ||
+                string.IsNullOrWhiteSpace(form.Password))
+            {
+                erroriForm.Add("Email e password sono obbligatorie.");
+                return;
+            }
+
+            await Api.CreateAsync(form.Email.Trim(), form.Password);
+
+            ChiudiForm();
+            await CaricaAsync();
+        }
+        catch (UnauthorizedAccessException)
+        {
+            erroriForm.Add("Sessione scaduta. Effettua nuovamente il login.");
+        }
+        catch (HttpRequestException ex)
+        {
+            erroriForm.Add($"Creazione non riuscita: {ex.Message}");
+        }
+        finally
+        {
+            salvataggio = false;
+        }
+    }
+
+    private void ChiediEliminazione(UserDto utente)
+    {
+        errore = null;
+        utenteDaEliminare = utente;
+    }
+
+    private void AnnullaEliminazione()
+    {
+        utenteDaEliminare = null;
+    }
+
+    private async Task ConfermaEliminazioneAsync()
+    {
+        if (utenteDaEliminare?.Email is not string email ||
+            string.IsNullOrWhiteSpace(email))
+        {
+            errore = "L'utente selezionato non ha un indirizzo email valido.";
+            utenteDaEliminare = null;
+            return;
+        }
+
+        eliminazioneInCorso = true;
+        errore = null;
+
+        try
+        {
+            await Api.DeleteAsync(email);
+            utenteDaEliminare = null;
+            await CaricaAsync();
+        }
+        catch (UnauthorizedAccessException)
+        {
+            errore = "Sessione scaduta. Effettua nuovamente il login.";
+            utenteDaEliminare = null;
+        }
+        catch (HttpRequestException ex)
+        {
+            errore = $"Eliminazione non riuscita: {ex.Message}";
+            utenteDaEliminare = null;
+        }
+        finally
+        {
+            eliminazioneInCorso = false;
+        }
+    }
+}

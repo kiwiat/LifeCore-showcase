@@ -1,0 +1,218 @@
+.health-page {
+    max-width: 1200px;
+    margin: 0 auto;
+    padding: 2rem 1rem;
+}
+
+.health-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 1rem;
+    margin-bottom: 2rem;
+}
+
+.health-header h1 {
+    margin: 0;
+}
+
+.health-header p {
+    margin: 0.5rem 0 0;
+    color: var(--bs-secondary-color);
+}
+
+.health-refresh-button {
+    border: 1px solid var(--bs-border-color);
+    background: var(--bs-body-bg);
+    color: var(--bs-body-color);
+    border-radius: 0.5rem;
+    padding: 0.5rem 1rem;
+    cursor: pointer;
+}
+
+.health-refresh-button:hover {
+    background: var(--bs-secondary-bg);
+}
+
+.health-refresh-button:disabled {
+    opacity: 0.6;
+    cursor: default;
+}
+
+.health-summary {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 1.25rem 1.5rem;
+    margin-bottom: 1.5rem;
+    border: 1px solid var(--bs-border-color);
+    border-radius: 0.75rem;
+    background: var(--bs-body-bg);
+}
+
+.health-summary-label {
+    font-size: 1.1rem;
+    font-weight: 600;
+}
+
+.health-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    font-weight: 600;
+}
+
+.health-status-dot {
+    width: 0.65rem;
+    height: 0.65rem;
+    border-radius: 50%;
+    display: inline-block;
+}
+
+.health-status.healthy {
+    color: #198754;
+}
+
+.health-status.healthy .health-status-dot {
+    background: #198754;
+}
+
+.health-status.degraded {
+    color: #fd7e14;
+}
+
+.health-status.degraded .health-status-dot {
+    background: #fd7e14;
+}
+
+.health-status.unhealthy {
+    color: #dc3545;
+}
+
+.health-status.unhealthy .health-status-dot {
+    background: #dc3545;
+}
+
+.health-cards {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 1rem;
+    margin-bottom: 2rem;
+}
+
+.health-card {
+    border: 1px solid var(--bs-border-color);
+    border-radius: 0.75rem;
+    padding: 1.25rem;
+    background: var(--bs-body-bg);
+}
+
+.health-card-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 1rem;
+}
+
+.health-card-header h2 {
+    margin: 0;
+    font-size: 1.1rem;
+}
+
+.health-card-duration {
+    font-size: 1.8rem;
+    font-weight: 600;
+    margin: 1.25rem 0 0.5rem;
+}
+
+.health-card p {
+    margin: 0;
+    color: var(--bs-secondary-color);
+}
+
+.health-details {
+    border: 1px solid var(--bs-border-color);
+    border-radius: 0.75rem;
+    background: var(--bs-body-bg);
+    overflow: hidden;
+}
+
+.health-details h2 {
+    margin: 0;
+    padding: 1.25rem 1.5rem;
+    font-size: 1.2rem;
+    border-bottom: 1px solid var(--bs-border-color);
+}
+
+.health-detail-row {
+    display: grid;
+    grid-template-columns: 180px 1fr 100px;
+    gap: 1rem;
+    align-items: center;
+    padding: 1rem 1.5rem;
+    border-bottom: 1px solid var(--bs-border-color);
+}
+
+.health-detail-row:last-child {
+    border-bottom: none;
+}
+
+.health-detail-name {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.health-detail-description {
+    color: var(--bs-secondary-color);
+}
+
+.health-detail-duration {
+    text-align: right;
+    font-family: monospace;
+}
+
+.health-error {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    padding: 1rem 1.25rem;
+    border: 1px solid var(--bs-danger-border-subtle);
+    border-radius: 0.75rem;
+    background: var(--bs-danger-bg-subtle);
+    color: var(--bs-danger-text-emphasis);
+}
+
+.health-loading {
+    padding: 2rem;
+    text-align: center;
+    color: var(--bs-secondary-color);
+}
+
+@media (max-width: 900px) {
+    .health-cards {
+        grid-template-columns: 1fr;
+    }
+
+    .health-detail-row {
+        grid-template-columns: 1fr;
+        gap: 0.5rem;
+    }
+
+    .health-detail-duration {
+        text-align: left;
+    }
+}
+
+@media (max-width: 600px) {
+    .health-header {
+        align-items: flex-start;
+        flex-direction: column;
+    }
+
+    .health-summary {
+        align-items: flex-start;
+        flex-direction: column;
+        gap: 0.75rem;
+    }
+}

@@ -1,0 +1,21 @@
+@inject IJSRuntime JS
+
+@* Nasconde (sfoca) gli importi segnati con .importo-privato in tutta l'app; la scelta resta nel browser.
+   L'icona la sceglie lo stile in base a data-importi-nascosti (app.css): più occhi nella stessa pagina restano allineati. *@
+<button type="button"
+        class="btn btn-sm btn-link p-0 text-body-secondary occhio-importi"
+        title="Mostra o nascondi gli importi"
+        aria-label="Mostra o nascondi gli importi"
+        @onclick="ToggleAsync"
+        @onclick:preventDefault
+        @onclick:stopPropagation>
+    <span class="bi bi-eye occhio-aperto"></span>
+    <span class="bi bi-eye-slash occhio-chiuso"></span>
+</button>
+
+@code {
+    private async Task ToggleAsync()
+    {
+        await JS.InvokeAsync<bool>("lifeCoreImporti.toggle");
+    }
+}
